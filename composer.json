@@ -9,6 +9,7 @@
         "php": "^8.3",
         "darkaonline/l5-swagger": "^11.1",
         "doctrine/dbal": "^4.4",
+        "giggsey/libphonenumber-for-php": "^9.0",
         "guzzlehttp/guzzle": "^7.12",
         "laravel/framework": "^13.8",
         "laravel/sanctum": "^4.3",

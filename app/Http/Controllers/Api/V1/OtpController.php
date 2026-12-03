@@ -9,10 +9,25 @@ use Illuminate\Http\Request;
 class OtpController extends Controller
 {
     /**
+     * Check whether OTP functionality is enabled.
+     */
+    private function otpDisabled()
+    {
+        return ! config('services.otp.enabled', false);
+    }
+
+    /**
      * Resend OTP
      */
     public function send(Request $request)
     {
+        if ($this->otpDisabled()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Phone verification is temporarily unavailable. SMS service is not configured.',
+            ], 503);
+        }
+
         $user = $request->user();
 
         Otp::where('user_id', $user->id)
@@ -31,8 +46,7 @@ class OtpController extends Controller
             'expires_at' => now()->addMinutes(10),
         ]);
 
-        // TODO:
-        // Send SMS or Email here.
+        // SMS provider integration will be added here.
 
         return response()->json([
             'success' => true,
@@ -45,6 +59,13 @@ class OtpController extends Controller
      */
     public function verify(Request $request)
     {
+        if ($this->otpDisabled()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Phone verification is temporarily unavailable. SMS service is not configured.',
+            ], 503);
+        }
+
         $request->validate([
             'code' => ['required', 'digits:6'],
         ]);
@@ -58,7 +79,7 @@ class OtpController extends Controller
             ->latest()
             ->first();
 
-        if (!$otp) {
+        if (! $otp) {
             return response()->json([
                 'success' => false,
                 'message' => 'Invalid OTP.',

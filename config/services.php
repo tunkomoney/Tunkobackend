@@ -7,10 +7,7 @@ return [
     | Third Party Services
     |--------------------------------------------------------------------------
     |
-    | This file is for storing the credentials for third party services such
-    | as Mailgun, Postmark, AWS and more. This file provides the de facto
-    | location for this type of information, allowing packages to have
-    | a conventional file to locate the various service credentials.
+    | Credentials and configuration for external services.
     |
     */
 
@@ -34,8 +31,23 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
-'paystack' => [
-    'public' => env('PAYSTACK_PUBLIC_KEY'),
-    'secret' => env('PAYSTACK_SECRET_KEY'),
-],
+
+    'paystack' => [
+        'public' => env('PAYSTACK_PUBLIC_KEY'),
+        'secret' => env('PAYSTACK_SECRET_KEY'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | OTP Verification
+    |--------------------------------------------------------------------------
+    |
+    | Keep disabled until a real SMS provider is integrated.
+    |
+    */
+
+    'otp' => [
+        'enabled' => (bool) env('OTP_ENABLED', false),
+    ],
+
 ];
