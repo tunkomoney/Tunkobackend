@@ -32,6 +32,8 @@ class OfficeTransferFinancialRegressionTest extends TestCase
             'recipient_last_name' => 'Recipient',
             'amount' => '1000.00',
             'currency' => 'NGN',
+            'fees_included' => true,
+            'fee' => '999999.00',
             'pin' => '1234',
             'idempotency_key' => 'office-replay-001',
         ];
@@ -42,7 +44,7 @@ class OfficeTransferFinancialRegressionTest extends TestCase
 
         $this->assertSame('20.00', $quote['fee']);
         $this->assertSame('1020.00', $quote['total']);
-        $this->assertFalse($quote['fees_included']);
+        $this->assertTrue($quote['fees_included']);
         $this->assertSame('20.00', $first['fee']);
         $this->assertSame('1020.00', $first['total']);
         $this->assertTrue($replay['idempotent_replay']);
@@ -74,6 +76,13 @@ class OfficeTransferFinancialRegressionTest extends TestCase
         $credits = $entries->where('side', 'credit')->sum(fn ($entry) => (int) round((float) $entry->amount * 100));
         $this->assertSame($debits, $credits);
 
+        try {
+            $service->send($sender->fresh(), array_merge($data, ['fees_included' => false]));
+            $this->fail('The fee option must be part of the idempotent request fingerprint.');
+        } catch (Throwable $exception) {
+            $this->assertStringContainsString('different transfer', $exception->getMessage());
+        }
+
         $staff = $this->staff($officeId, 'destination_agent');
         $otherStaff = $this->staff($otherOfficeId, 'other_agent');
         $transfer = OfficeTransfer::query()->where('reference', $first['reference'])->firstOrFail();
@@ -104,6 +113,7 @@ class OfficeTransferFinancialRegressionTest extends TestCase
                 'recipient_last_name' => 'Recipient',
                 'amount' => '1000.00',
                 'currency' => 'NGN',
+                'fees_included' => true,
                 'pin' => '1234',
             ]);
             $this->fail('Balance below principal plus fee must be rejected.');
@@ -130,6 +140,7 @@ class OfficeTransferFinancialRegressionTest extends TestCase
                 'recipient_last_name' => 'Recipient',
                 'amount' => '1000.00',
                 'currency' => 'NGN',
+                'fees_included' => true,
                 'pin' => '1234',
             ]);
             $this->fail('The injected ledger failure must abort the office transfer.');
@@ -142,6 +153,42 @@ class OfficeTransferFinancialRegressionTest extends TestCase
         $this->assertSame(0, DB::table('financial_journals')->count());
         $this->assertSame('0.00', DB::table('admin_wallets')->value('balance'));
         $this->assertSame(0, DB::table('transactions')->count());
+    }
+
+    public function test_fee_switch_off_charges_principal_only_and_does_not_post_fee_revenue(): void
+    {
+        [$sender, $wallet] = $this->party('office_fee_off', '1000.00');
+        [, $officeId] = $this->destinationFixtures();
+        $data = [
+            'destination_office_id' => $officeId,
+            'recipient_phone' => '+2348000003456',
+            'recipient_first_name' => 'Synthetic',
+            'recipient_last_name' => 'Recipient',
+            'amount' => '1000.00',
+            'currency' => 'NGN',
+            'fees_included' => false,
+            'fee' => '999999.00',
+            'pin' => '1234',
+        ];
+        $service = app(OfficeTransferService::class);
+        $quote = $service->quote($sender, $data);
+        $transfer = $service->send($sender, $data);
+
+        $this->assertFalse($quote['fees_included']);
+        $this->assertSame('0.00', $quote['fee']);
+        $this->assertSame('1000.00', $quote['total']);
+        $this->assertSame('0.00', $transfer['fee']);
+        $this->assertSame('1000.00', $transfer['total']);
+        $this->assertSame('0.00', $wallet->fresh()->balance);
+        $this->assertDatabaseHas('office_transfers', [
+            'reference' => $transfer['reference'],
+            'fees_included' => false,
+            'amount' => '1000.00',
+            'fee' => '0.00',
+            'total' => '1000.00',
+        ]);
+        $this->assertSame(0, DB::table('platform_revenue_accounts')->count());
+        $this->assertSame(0, DB::table('financial_journals')->count());
     }
 
     private function party(string $prefix, string $balance): array

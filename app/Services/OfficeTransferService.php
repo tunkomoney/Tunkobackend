@@ -181,9 +181,9 @@ public function destinations(): array
         |--------------------------------------------------------------------------
         */
 
-        $feesIncluded = false;
+        $feesIncluded = filter_var($data['fees_included'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $amountUnits = TransferMoney::units($data['amount'], $currency);
-        $feeUnits = TransferMoney::fee($amountUnits, 2);
+        $feeUnits = $feesIncluded ? TransferMoney::fee($amountUnits, 2) : 0;
         $transferAmount = TransferMoney::decimal($amountUnits, $currency);
         $fee = TransferMoney::decimal($feeUnits, $currency);
         $totalUnits = $amountUnits + $feeUnits;
@@ -376,9 +376,9 @@ public function destinations(): array
         |--------------------------------------------------------------------------
         */
 
-        $feesIncluded = false;
+        $feesIncluded = filter_var($data['fees_included'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $amountUnits = TransferMoney::units($data['amount'], $currency);
-        $feeUnits = TransferMoney::fee($amountUnits, 2);
+        $feeUnits = $feesIncluded ? TransferMoney::fee($amountUnits, 2) : 0;
         $transferAmount = TransferMoney::decimal($amountUnits, $currency);
         $fee = TransferMoney::decimal($feeUnits, $currency);
         $totalUnits = $amountUnits + $feeUnits;
@@ -390,6 +390,7 @@ public function destinations(): array
             'recipient_phone' => $data['recipient_phone'],
             'amount' => $transferAmount,
             'currency' => $currency,
+            'fees_included' => $feesIncluded,
             'reason' => $data['reason'] ?? null,
         ], JSON_THROW_ON_ERROR));
         if ($idempotencyKey) {
