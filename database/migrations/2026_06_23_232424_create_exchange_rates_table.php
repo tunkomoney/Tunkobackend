@@ -15,13 +15,9 @@ return new class extends Migration
 
     $table->id();
 
-    $table->foreignId('from_country_id')
-        ->constrained('countries')
-        ->cascadeOnDelete();
+    $table->foreignId('from_country_id');
 
-    $table->foreignId('to_country_id')
-        ->constrained('countries')
-        ->cascadeOnDelete();
+    $table->foreignId('to_country_id');
 
     $table->string('from_currency',3);
 
