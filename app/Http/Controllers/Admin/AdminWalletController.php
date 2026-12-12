@@ -53,8 +53,8 @@ class AdminWalletController extends AdminController
                 'wallet_id' => $row->wallet_id,
                 'wallet_balance' => $row->balance,
                 'journal_balance' => $row->journal_balance,
-                'balanced' => \App\Services\TransferMoney::units((string) $row->balance, $row->currency)
-                    === \App\Services\TransferMoney::units((string) $row->journal_balance, $row->currency),
+                'balanced' => \App\Services\TransferMoney::balanceUnits((string) $row->balance, $row->currency)
+                    === \App\Services\TransferMoney::balanceUnits((string) $row->journal_balance, $row->currency),
             ]);
         return response()->json(['success' => true, 'data' => $rows]);
     }

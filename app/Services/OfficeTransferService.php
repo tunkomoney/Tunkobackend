@@ -196,7 +196,7 @@ public function destinations(): array
         */
 
         if (
-            TransferMoney::units((string) $sender->wallet->balance, $currency)
+            TransferMoney::balanceUnits((string) $sender->wallet->balance, $currency)
             < $totalUnits
         ) {
             throw new Exception(
@@ -411,7 +411,7 @@ public function destinations(): array
         */
 
         if (
-            TransferMoney::units((string) $sender->wallet->balance, $currency)
+            TransferMoney::balanceUnits((string) $sender->wallet->balance, $currency)
             < $totalUnits
         ) {
             throw new Exception(
@@ -491,7 +491,7 @@ public function destinations(): array
                 */
 
                 if (
-                    TransferMoney::units((string) $wallet->balance, $currency)
+                    TransferMoney::balanceUnits((string) $wallet->balance, $currency)
                     < $totalUnits
                 ) {
                     throw new Exception(
@@ -506,7 +506,7 @@ public function destinations(): array
                 */
 
                 $wallet->balance = TransferMoney::decimal(
-                    TransferMoney::units((string) $wallet->balance, $currency) - $totalUnits,
+                    TransferMoney::balanceUnits((string) $wallet->balance, $currency) - $totalUnits,
                     $currency
                 );
 
