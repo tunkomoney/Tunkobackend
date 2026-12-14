@@ -8,6 +8,7 @@ use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Http\Request;
 use App\Http\Middleware\OfficeStaffMiddleware;
 use App\Http\Middleware\AdminMiddleware;
+use App\Http\Middleware\RequireVerifiedPhone;
 
 return Application::configure(basePath: dirname(__DIR__))
 
@@ -17,6 +18,8 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+
+    ->withCommands()
 
     ->withMiddleware(function (Middleware $middleware): void {
 
@@ -37,6 +40,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'office.staff' => OfficeStaffMiddleware::class,
             'admin.only' => AdminMiddleware::class,
+            'phone.verified' => RequireVerifiedPhone::class,
         ]);
 
         $middleware->redirectGuestsTo(function (Request $request) {

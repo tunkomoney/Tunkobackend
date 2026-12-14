@@ -47,6 +47,14 @@ class ProfileController extends Controller
 
         $user = $request->user();
 
+        if (!hash_equals((string) $user->phone, (string) $request->phone)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Phone number changes require a verified phone-change flow. Contact support until that flow is available.',
+                'code' => 'phone_change_verification_required',
+            ], 422);
+        }
+
         $user->update([
             "first_name" => $request->first_name,
             "last_name"  => $request->last_name,

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\CinetPay\Services\CinetPayPaymentService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class CinetPayController extends Controller
@@ -41,11 +42,11 @@ class CinetPayController extends Controller
 
         } catch (Throwable $e) {
 
-            report($e);
+            Log::warning('CinetPay initialization failed.', ['exception' => get_class($e)]);
 
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => 'Payment could not be initialized. Please try again later.',
             ], 422);
 
         }
@@ -62,22 +63,25 @@ class CinetPayController extends Controller
 
         try {
 
-            $verification = $this->paymentService->verify(
-                $request->reference
-            );
+            $transaction = $this->paymentService->verifyForUser($request->user(), $request->reference);
 
             return response()->json([
                 'success' => true,
-                'data' => $verification,
+                'data' => [
+                    'reference' => $transaction->reference,
+                    'amount' => $transaction->amount,
+                    'currency' => $transaction->currency,
+                    'status' => $transaction->status,
+                ],
             ]);
 
         } catch (Throwable $e) {
 
-            report($e);
+            Log::warning('CinetPay verification rejected.', ['exception' => get_class($e)]);
 
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => 'Payment could not be verified. Please check the reference and try again.',
             ], 422);
 
         }
@@ -90,19 +94,8 @@ class CinetPayController extends Controller
     {
         try {
 
-            $reference = $request->input('transaction_id');
-
-            $verification = $this->paymentService->verify(
-                $reference
-            );
-
-            if (
-                ($verification['code'] ?? null) === '00'
-            ) {
-                $this->paymentService->creditWallet(
-                    $reference
-                );
-            }
+            $request->validate(['transaction_id' => ['required', 'string', 'max:100']]);
+            $this->paymentService->processWebhook((string) $request->input('transaction_id'));
 
             return response()->json([
                 'success' => true,
@@ -110,7 +103,7 @@ class CinetPayController extends Controller
 
         } catch (Throwable $e) {
 
-            report($e);
+            Log::warning('CinetPay callback rejected.', ['exception' => get_class($e)]);
 
             return response()->json([
                 'success' => false,

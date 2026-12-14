@@ -3,14 +3,16 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\Otp;
-use App\Models\User;
+use App\Services\Otp\OtpSecurityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\RateLimiter;
 
 class PinController extends Controller
 {
+    public function __construct(private readonly OtpSecurityService $otp) {}
+
+    private const MAX_PIN_ATTEMPTS = 5;
     /**
      * Create Transaction PIN
      */
@@ -49,6 +51,10 @@ class PinController extends Controller
         ]);
 
         $user = $request->user()->fresh();
+        $rateKey = 'pin:verify:'.$user->id;
+        if (RateLimiter::tooManyAttempts($rateKey, self::MAX_PIN_ATTEMPTS)) {
+            return response()->json(['success' => false, 'message' => 'Too many PIN attempts. Please try again later.'], 429);
+        }
 
         if (empty($user->transaction_pin)) {
             return response()->json([
@@ -58,11 +64,14 @@ class PinController extends Controller
         }
 
         if (!Hash::check($request->pin, $user->transaction_pin)) {
+            RateLimiter::hit($rateKey, 900);
             return response()->json([
                 'success' => false,
                 'message' => 'Invalid transaction PIN.',
             ], 422);
         }
+
+        RateLimiter::clear($rateKey);
 
         return response()->json([
             'success' => true,
@@ -81,6 +90,10 @@ class PinController extends Controller
         ]);
 
         $user = $request->user()->fresh();
+        $rateKey = 'pin:change:'.$user->id;
+        if (RateLimiter::tooManyAttempts($rateKey, self::MAX_PIN_ATTEMPTS)) {
+            return response()->json(['success' => false, 'message' => 'Too many PIN attempts. Please try again later.'], 429);
+        }
 
         if (empty($user->transaction_pin)) {
             return response()->json([
@@ -90,11 +103,14 @@ class PinController extends Controller
         }
 
         if (!Hash::check($request->current_pin, $user->transaction_pin)) {
+            RateLimiter::hit($rateKey, 900);
             return response()->json([
                 'success' => false,
                 'message' => 'Current PIN is incorrect.',
             ], 422);
         }
+
+        RateLimiter::clear($rateKey);
 
         if (Hash::check($request->new_pin, $user->transaction_pin)) {
             return response()->json([
@@ -119,36 +135,29 @@ class PinController extends Controller
     public function reset(Request $request)
     {
         $request->validate([
-            'phone' => ['required'],
-            'otp' => ['required'],
+            'phone' => ['required', 'string', 'max:30'],
+            'otp' => ['required', 'digits:6'],
             'new_pin' => ['required', 'digits:4', 'confirmed'],
         ]);
 
-        $otp = Otp::where('phone', $request->phone)
-            ->where('code', $request->otp)
-            ->where('is_used', true)
-            ->latest()
-            ->first();
+        $result = $this->otp->resetPin(
+            $request->user(),
+            (string) $request->phone,
+            (string) $request->otp,
+            (string) $request->new_pin,
+        );
 
-        if (!$otp) {
+        if ($result->status !== 'verified') {
             return response()->json([
                 'success' => false,
-                'message' => 'OTP verification required.',
-            ], 422);
+                'message' => match ($result->status) {
+                    'expired' => 'OTP has expired.',
+                    'rate_limited' => 'Too many attempts. Please try again later.',
+                    'verification_required' => 'OTP verification required.',
+                    default => 'Invalid OTP or phone number.',
+                },
+            ], $result->status === 'rate_limited' ? 429 : 422);
         }
-
-        $user = User::where('phone', $request->phone)->first();
-
-        if (!$user) {
-            return response()->json([
-                'success' => false,
-                'message' => 'User not found.',
-            ], 404);
-        }
-
-        $user->update([
-            'transaction_pin' => Hash::make($request->new_pin),
-        ]);
 
         return response()->json([
             'success' => true,
