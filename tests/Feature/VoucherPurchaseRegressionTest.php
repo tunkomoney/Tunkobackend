@@ -9,6 +9,7 @@ use App\Services\Voucher\VoucherPurchaseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Database\QueryException;
 use Tests\TestCase;
 use Throwable;
 
@@ -80,6 +81,39 @@ class VoucherPurchaseRegressionTest extends TestCase
         $this->assertSame('50.00', $wallet->fresh()->balance);
         $this->assertSame('available', $voucher->fresh()->status);
         $this->assertSame(0, DB::table('transactions')->where('type', 'voucher')->count());
+    }
+
+    public function test_unique_idempotency_index_rejects_a_second_concurrent_key_claim(): void
+    {
+        [$user] = $this->customer('voucher_unique_key', '500.00');
+        $first = $this->voucher('VCH-SYNTHETIC-UNIQUE-001', '100.00');
+        $first->update([
+            'status' => 'sold',
+            'user_id' => $user->id,
+            'purchase_reference' => 'VCH-UNIQUE-PURCHASE-001',
+            'idempotency_key' => 'synthetic-concurrent-key',
+            'request_hash' => hash('sha256', 'synthetic-request'),
+            'sold_at' => now(),
+        ]);
+        $second = $this->voucher('VCH-SYNTHETIC-UNIQUE-002', '100.00');
+
+        try {
+            DB::transaction(function () use ($second, $user): void {
+                $second->update([
+                    'status' => 'sold',
+                    'user_id' => $user->id,
+                    'purchase_reference' => 'VCH-UNIQUE-PURCHASE-002',
+                    'idempotency_key' => 'synthetic-concurrent-key',
+                    'request_hash' => hash('sha256', 'synthetic-request'),
+                    'sold_at' => now(),
+                ]);
+            });
+            $this->fail('The unique key must reject a second stock claim for the same customer request.');
+        } catch (QueryException) {
+            $this->assertSame('available', $second->fresh()->status);
+            $this->assertSame('500.00', $user->wallet->fresh()->balance);
+            $this->assertSame(0, DB::table('transactions')->where('type', 'voucher')->count());
+        }
     }
 
     private function customer(string $prefix, string $balance): array
