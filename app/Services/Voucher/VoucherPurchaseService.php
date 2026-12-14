@@ -40,11 +40,45 @@ class VoucherPurchaseService
         array $data
     ): array {
 
+        $idempotencyKey = trim((string) ($data['idempotency_key'] ?? ''));
+        if ($idempotencyKey === '' || strlen($idempotencyKey) > 128) {
+            throw new Exception('A valid idempotency key is required.');
+        }
+        $requestHash = hash('sha256', json_encode([
+            'country_code' => strtoupper(trim((string) ($data['country_code'] ?? ''))),
+            'type' => strtolower(trim((string) ($data['type'] ?? ''))),
+            'amount' => number_format((float) ($data['amount'] ?? 0), 2, '.', ''),
+            'network_id' => isset($data['network_id']) ? (string) $data['network_id'] : null,
+            'product_name' => !empty($data['product_name']) ? trim((string) $data['product_name']) : null,
+        ], JSON_THROW_ON_ERROR));
+
         return DB::transaction(
             function () use (
                 $user,
-                $data
+                $data,
+                $idempotencyKey,
+                $requestHash
             ) {
+
+                // Serialize this customer's retries before checking the key.
+                $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+                $transactionPin = $data['pin'] ?? null;
+                if (empty($lockedUser->transaction_pin)
+                    || empty($transactionPin)
+                    || !Hash::check($transactionPin, $lockedUser->transaction_pin)) {
+                    throw new Exception(empty($lockedUser->transaction_pin)
+                        ? 'Transaction PIN has not been created.'
+                        : 'Invalid transaction PIN.');
+                }
+
+                $existing = Voucher::query()->where('user_id', $user->id)
+                    ->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
+                if ($existing) {
+                    if (!hash_equals((string) $existing->request_hash, $requestHash)) {
+                        throw new Exception('Idempotency key was already used for a different request.');
+                    }
+                    return $this->purchaseResult($existing);
+                }
 
                 /*
                 |--------------------------------------------------------------------------
@@ -148,32 +182,6 @@ class VoucherPurchaseService
                 |--------------------------------------------------------------------------
                 */
 
-                $transactionPin =
-                    $data['pin'] ?? null;
-
-                if (
-                    empty(
-                        $user->transaction_pin
-                    )
-                ) {
-                    throw new Exception(
-                        'Transaction PIN has not been created.'
-                    );
-                }
-
-                if (
-                    empty($transactionPin)
-                    ||
-                    !Hash::check(
-                        $transactionPin,
-                        $user->transaction_pin
-                    )
-                ) {
-                    throw new Exception(
-                        'Invalid transaction PIN.'
-                    );
-                }
-
                 /*
                 |--------------------------------------------------------------------------
                 | Load + Lock Wallet
@@ -184,7 +192,7 @@ class VoucherPurchaseService
                 |
                 */
 
-                $wallet = $user->wallet()
+                $wallet = $lockedUser->wallet()
                     ->lockForUpdate()
                     ->first();
 
@@ -389,6 +397,9 @@ class VoucherPurchaseService
                     'purchase_reference' =>
                         $reference,
 
+                    'idempotency_key' => $idempotencyKey,
+                    'request_hash' => $requestHash,
+
                     'sold_at' =>
                         now(),
 
@@ -488,10 +499,18 @@ class VoucherPurchaseService
                 |
                 */
 
-                return [
+                return $this->purchaseResult($voucher->fresh(), $wallet->balance);
+            }
+        );
+    }
+
+    private function purchaseResult(Voucher $voucher, mixed $walletBalance = null): array
+    {
+        $wallet = $voucher->user?->wallet;
+        return [
 
                     'reference' =>
-                        $reference,
+                        $voucher->purchase_reference,
 
                     'voucher_reference' =>
                         $voucher->reference,
@@ -512,7 +531,7 @@ class VoucherPurchaseService
                         $voucher->product_name,
 
                     'amount' =>
-                        $voucherAmount,
+                        (float) $voucher->amount,
 
                     'currency' =>
                         $voucher->currency,
@@ -530,8 +549,7 @@ class VoucherPurchaseService
                         'completed',
 
                     'wallet_balance' =>
-                        (float)
-                        $wallet->balance,
+                        (float) ($walletBalance ?? $wallet?->balance ?? 0),
 
                     'sold_at' =>
                         $voucher->sold_at,
@@ -540,8 +558,6 @@ class VoucherPurchaseService
                         $voucher->expires_at,
 
                 ];
-            }
-        );
     }
 
 

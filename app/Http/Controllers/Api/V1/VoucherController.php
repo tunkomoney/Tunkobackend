@@ -294,6 +294,9 @@ public function availability(Request $request)
             'pin' =>
                 ['required', 'string'],
 
+            'idempotency_key' =>
+                ['required', 'string', 'max:128'],
+
             'network_id' =>
                 ['nullable', 'integer'],
 
@@ -356,6 +359,8 @@ public function availability(Request $request)
 
                         'pin' =>
                             $request->pin,
+
+                        'idempotency_key' => $request->idempotency_key,
 
                         'network_id' =>
                             $request->network_id,

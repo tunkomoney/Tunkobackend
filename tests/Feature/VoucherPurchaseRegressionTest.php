@@ -25,6 +25,7 @@ class VoucherPurchaseRegressionTest extends TestCase
             'type' => 'airtime',
             'amount' => '100.00',
             'pin' => '1234',
+            'idempotency_key' => 'synthetic-retry-key-001',
         ];
         $service = app(VoucherPurchaseService::class);
 
@@ -43,8 +44,12 @@ class VoucherPurchaseRegressionTest extends TestCase
             'status' => 'completed',
         ]);
 
+        $retried = $service->purchase($user->fresh(), $request);
+        $this->assertSame($purchase['reference'], $retried['reference']);
+        $this->assertSame($purchase['pin'], $retried['pin']);
+
         try {
-            $service->purchase($user->fresh(), $request);
+            $service->purchase($user->fresh(), [...$request, 'idempotency_key' => 'new-synthetic-key']);
             $this->fail('Sold voucher inventory must not be sold a second time.');
         } catch (Throwable $exception) {
             $this->assertStringContainsString('unavailable', $exception->getMessage());
@@ -65,6 +70,7 @@ class VoucherPurchaseRegressionTest extends TestCase
                 'type' => 'airtime',
                 'amount' => '100.00',
                 'pin' => '1234',
+                'idempotency_key' => 'synthetic-retry-key-002',
             ]);
             $this->fail('A voucher purchase must reject insufficient wallet funds.');
         } catch (Throwable $exception) {
