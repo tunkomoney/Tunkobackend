@@ -667,6 +667,8 @@ Route::prefix('v1')->group(function () {
 
 Route::prefix('kyc')->group(function () {
 
+    Route::get('/document/{type}', [KycController::class, 'document'])->name('kyc.document');
+
     Route::post('/submit', [
         KycController::class,
         'submit',

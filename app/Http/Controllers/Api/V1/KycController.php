@@ -85,7 +85,7 @@ class KycController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'KYC submitted successfully.',
-            'kyc' => $kyc,
+            'kyc' => $this->safeKyc($kyc),
         ]);
     }
 
@@ -115,28 +115,11 @@ class KycController extends Controller
         }
 
         /*
-         * Delete previous front document if one exists.
-         */
-        if (
-            $kyc->id_front &&
-            Storage::disk('public')->exists(
-                $kyc->id_front
-            )
-        ) {
-            Storage::disk('public')->delete(
-                $kyc->id_front
-            );
-        }
-
-        /*
          * Store front document.
          */
         $frontPath = $request
             ->file('front_document')
-            ->store(
-                'kyc/documents',
-                'public'
-            );
+            ->store('kyc/documents', 'local');
 
         $data = [
             'id_front' => $frontPath,
@@ -147,23 +130,9 @@ class KycController extends Controller
          */
         if ($request->hasFile('back_document')) {
 
-            if (
-                $kyc->id_back &&
-                Storage::disk('public')->exists(
-                    $kyc->id_back
-                )
-            ) {
-                Storage::disk('public')->delete(
-                    $kyc->id_back
-                );
-            }
-
             $backPath = $request
                 ->file('back_document')
-                ->store(
-                    'kyc/documents',
-                    'public'
-                );
+                ->store('kyc/documents', 'local');
 
             $data['id_back'] = $backPath;
         }
@@ -175,17 +144,10 @@ class KycController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Identity document uploaded successfully.',
-            'kyc' => $kyc,
+            'kyc' => $this->safeKyc($kyc),
             'documents' => [
-                'front' => $kyc->id_front
-                    ? Storage::disk('public')
-                        ->url($kyc->id_front)
-                    : null,
-
-                'back' => $kyc->id_back
-                    ? Storage::disk('public')
-                        ->url($kyc->id_back)
-                    : null,
+                'front' => $kyc->id_front ? route('kyc.document', ['type' => 'front']) : null,
+                'back' => $kyc->id_back ? route('kyc.document', ['type' => 'back']) : null,
             ],
         ]);
     }
@@ -211,28 +173,11 @@ class KycController extends Controller
         }
 
         /*
-         * Delete previous selfie if one exists.
-         */
-        if (
-            $kyc->selfie &&
-            Storage::disk('public')->exists(
-                $kyc->selfie
-            )
-        ) {
-            Storage::disk('public')->delete(
-                $kyc->selfie
-            );
-        }
-
-        /*
          * Store selfie.
          */
         $selfiePath = $request
             ->file('selfie')
-            ->store(
-                'kyc/selfies',
-                'public'
-            );
+            ->store('kyc/selfies', 'local');
 
         $kyc->update([
             'selfie' => $selfiePath,
@@ -243,9 +188,8 @@ class KycController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Selfie uploaded successfully.',
-            'kyc' => $kyc,
-            'selfie' => Storage::disk('public')
-                ->url($kyc->selfie),
+            'kyc' => $this->safeKyc($kyc),
+            'selfie' => route('kyc.document', ['type' => 'selfie']),
         ]);
     }
 
@@ -312,7 +256,7 @@ class KycController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'KYC submitted successfully and is now pending review.',
-            'kyc' => $kyc,
+            'kyc' => $this->safeKyc($kyc),
         ]);
     }
 
@@ -328,7 +272,55 @@ class KycController extends Controller
 
         return response()->json([
             'success' => true,
-            'kyc' => $kyc,
+            'kyc' => $this->safeKyc($kyc),
         ]);
+    }
+
+    public function document(Request $request, string $type)
+    {
+        abort_unless(in_array($type, ['front', 'back', 'selfie'], true), 404);
+        $kyc = Kyc::query()->where('user_id', $request->user()->id)->firstOrFail();
+        $column = ['front' => 'id_front', 'back' => 'id_back', 'selfie' => 'selfie'][$type];
+        return $this->documentResponse($kyc->{$column});
+    }
+
+    private function documentResponse(?string $path)
+    {
+        abort_unless(is_string($path) && !str_starts_with($path, '/') && !preg_match('#(^|/)\.\.(/|$)#', str_replace('\\', '/', $path)), 404);
+        abort_unless(str_starts_with($path, 'kyc/documents/') || str_starts_with($path, 'kyc/selfies/'), 404);
+        if (Storage::disk('local')->exists($path)) {
+            return Storage::disk('local')->response($path, headers: ['Cache-Control' => 'private, no-store']);
+        }
+        // Legacy documents remain available only through owner/admin-authenticated routes.
+        if ((str_starts_with($path, 'kyc/documents/') || str_starts_with($path, 'kyc/selfies/'))
+            && Storage::disk('public')->exists($path)) {
+            return Storage::disk('public')->response($path, headers: ['Cache-Control' => 'private, no-store']);
+        }
+        abort(404);
+    }
+
+    private function safeKyc(Kyc $kyc): array
+    {
+        return [
+            'id' => $kyc->id,
+            'first_name' => $kyc->first_name,
+            'last_name' => $kyc->last_name,
+            'middle_name' => $kyc->middle_name,
+            'date_of_birth' => $kyc->date_of_birth?->toDateString(),
+            'gender' => $kyc->gender,
+            'nationality' => $kyc->nationality,
+            'occupation' => $kyc->occupation,
+            'source_of_income' => $kyc->source_of_income,
+            'id_type' => $kyc->id_type,
+            'id_number' => $kyc->id_number,
+            'document_type' => $kyc->document_type,
+            'document_country' => $kyc->document_country,
+            'status' => $kyc->status,
+            'is_verified' => (bool) $kyc->is_verified,
+            'has_front_document' => (bool) $kyc->id_front,
+            'has_back_document' => (bool) $kyc->id_back,
+            'has_selfie' => (bool) $kyc->selfie,
+            'updated_at' => $kyc->updated_at,
+        ];
     }
 }

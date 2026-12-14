@@ -480,6 +480,8 @@ Route::prefix('admin')->group(function () {
                 [KycController::class, 'show']
             );
 
+            Route::get('/{kyc}/documents/{type}', [KycController::class, 'document'])->name('admin.kycs.document');
+
             Route::post(
                 '/{kyc}/approve',
                 [KycController::class, 'approve']
