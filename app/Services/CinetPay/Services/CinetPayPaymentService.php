@@ -17,6 +17,10 @@ class CinetPayPaymentService
     public function initialize(User $user, float $amount): array
     {
         $wallet = $user->wallet()->firstOrFail();
+        $currency = strtoupper((string) config('cinetpay.currency'));
+        if ($currency === '' || strtoupper((string) $wallet->currency) !== $currency) {
+            throw new RuntimeException('Wallet currency is not supported by CinetPay.');
+        }
         $reference = 'TNK-'.strtoupper(Str::random(16));
         WalletTransaction::create([
             'wallet_id' => $wallet->id,
@@ -51,7 +55,9 @@ class CinetPayPaymentService
                 || !filter_var($provider['data']['payment_url'] ?? null, FILTER_VALIDATE_URL)) {
                 throw new RuntimeException('Provider did not return a valid checkout URL.');
             }
-            return $provider;
+            // The provider does not guarantee an echoed transaction ID. Return
+            // the server-created reference for authenticated verification.
+            return array_merge($provider, ['reference' => $reference]);
         } catch (\Throwable $exception) {
             WalletTransaction::query()->where('reference', $reference)
                 ->where('status', 'pending')->update(['status' => 'failed']);

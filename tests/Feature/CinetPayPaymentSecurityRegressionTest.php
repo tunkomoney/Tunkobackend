@@ -14,6 +14,35 @@ class CinetPayPaymentSecurityRegressionTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_initialization_returns_the_server_reference_for_verification(): void
+    {
+        config(['cinetpay.currency' => 'XOF']);
+        [$owner, $wallet] = $this->paymentFixture('initialize');
+        $provider = \Mockery::mock(CinetPayClient::class);
+        $provider->shouldReceive('initialize')->once()->andReturn([
+            'code' => '201', 'data' => ['payment_url' => 'https://checkout.cinetpay.com/payment/synthetic'],
+        ]);
+        $this->app->instance(CinetPayClient::class, $provider);
+
+        $result = app(CinetPayPaymentService::class)->initialize($owner, 125);
+        $this->assertDatabaseHas('wallet_transactions', [
+            'reference' => $result['reference'], 'wallet_id' => $wallet->id,
+            'user_id' => $owner->id, 'currency' => 'XOF', 'status' => 'pending',
+        ]);
+    }
+
+    public function test_initialization_rejects_a_different_wallet_currency(): void
+    {
+        config(['cinetpay.currency' => 'XOF']);
+        [$owner, $wallet] = $this->paymentFixture('currency');
+        $wallet->update(['currency' => 'NGN']);
+        $provider = \Mockery::mock(CinetPayClient::class);
+        $provider->shouldNotReceive('initialize');
+        $this->app->instance(CinetPayClient::class, $provider);
+        $this->expectException(\RuntimeException::class);
+        app(CinetPayPaymentService::class)->initialize($owner, 125);
+    }
+
     public function test_provider_verified_payment_is_owned_and_credited_once(): void
     {
         [$owner, $wallet, $payment] = $this->paymentFixture('owner');
