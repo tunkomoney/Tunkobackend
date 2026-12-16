@@ -14,6 +14,7 @@ class OtpSecurityService
     public const PURPOSE_PHONE_VERIFICATION = 'verification';
 
     public const PURPOSE_PIN_RESET = 'pin_reset';
+    public const PURPOSE_PASSWORD_RESET = 'password_reset';
 
     public const OTP_TTL_MINUTES = 10;
 
@@ -22,6 +23,11 @@ class OtpSecurityService
     public const MAX_CODE_ATTEMPTS = 5;
 
     public function __construct(private readonly OtpDeliveryProvider $delivery) {}
+
+    public function deliveryAvailable(): bool
+    {
+        return config('services.otp.enabled', false) && $this->delivery->isConfigured();
+    }
 
     public function send(User $user, string $purpose): int
     {
@@ -209,6 +215,44 @@ class OtpSecurityService
         });
     }
 
+    public function resetPassword(User $user, string $phone, string $code, string $password): OtpVerificationResult
+    {
+        $rateKey = $this->verifyRateKey($user, self::PURPOSE_PASSWORD_RESET);
+        if (RateLimiter::tooManyAttempts($rateKey, 10)) {
+            return OtpVerificationResult::rateLimited(max(1, RateLimiter::availableIn($rateKey)));
+        }
+        RateLimiter::hit($rateKey, 600);
+
+        return DB::transaction(function () use ($user, $phone, $code, $password): OtpVerificationResult {
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if (!hash_equals((string) $locked->phone, $phone)) {
+                return OtpVerificationResult::invalid();
+            }
+            $otp = Otp::query()->where('user_id', $locked->id)->where('phone', $locked->phone)
+                ->where('type', self::PURPOSE_PASSWORD_RESET)->where('is_used', false)
+                ->latest('id')->lockForUpdate()->first();
+            if (!$otp) {
+                return OtpVerificationResult::invalid();
+            }
+            if ($otp->expires_at->isPast()) {
+                $otp->forceFill(['is_used' => true])->save();
+                return OtpVerificationResult::expired();
+            }
+            if ($otp->attempts >= self::MAX_CODE_ATTEMPTS || !Hash::check($code, $otp->code)) {
+                if ($otp->attempts < self::MAX_CODE_ATTEMPTS) {
+                    $otp->attempts++;
+                }
+                $otp->is_used = $otp->attempts >= self::MAX_CODE_ATTEMPTS;
+                $otp->save();
+                return OtpVerificationResult::invalid();
+            }
+            $otp->forceFill(['is_used' => true, 'verified_at' => now()])->save();
+            $locked->forceFill(['password' => Hash::make($password), 'remember_token' => null])->save();
+            $locked->tokens()->delete();
+            return OtpVerificationResult::verified();
+        });
+    }
+
     private function sendRateKey(User $user, string $purpose): string
     {
         return "otp:send:{$user->id}:{$purpose}";
@@ -221,7 +265,7 @@ class OtpSecurityService
 
     private function assertPurpose(string $purpose): void
     {
-        if (!in_array($purpose, [self::PURPOSE_PHONE_VERIFICATION, self::PURPOSE_PIN_RESET], true)) {
+        if (!in_array($purpose, [self::PURPOSE_PHONE_VERIFICATION, self::PURPOSE_PIN_RESET, self::PURPOSE_PASSWORD_RESET], true)) {
             throw new \InvalidArgumentException('Unsupported OTP purpose.');
         }
     }

@@ -137,12 +137,12 @@ Route::prefix('v1')->group(function () {
     Route::post('/password/forgot', [
         PasswordController::class,
         'forgot',
-    ]);
+    ])->middleware('throttle:10,1');
 
     Route::post('/password/reset', [
         PasswordController::class,
         'reset',
-    ]);
+    ])->middleware('throttle:10,1');
 
     // Provider callbacks are public; the payment service authenticates them by
     // querying CinetPay's server-side status API before any wallet credit.
