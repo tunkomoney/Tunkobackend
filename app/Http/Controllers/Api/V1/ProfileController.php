@@ -29,6 +29,7 @@ class ProfileController extends Controller
                 "avatar" => $user->avatar ?? "",
                 "is_kyc_verified" => (bool) $user->is_kyc_verified,
                 "has_transaction_pin" => !is_null($user->transaction_pin),
+                "phone_verification" => $user->phone_verification,
             ],
         ]);
     }
@@ -80,6 +81,7 @@ class ProfileController extends Controller
                 "avatar" => $user->avatar ?? "",
                 "is_kyc_verified" => (bool) $user->is_kyc_verified,
                 "has_transaction_pin" => !is_null($user->transaction_pin),
+                "phone_verification" => $user->phone_verification,
             ],
         ]);
     }

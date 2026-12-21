@@ -10,11 +10,14 @@ class RequireVerifiedPhone
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (!$request->user()?->is_verified) {
+        $user = $request->user();
+        if (! $user || ! app(\App\Services\PhoneVerificationPolicy::class)->allows($user)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Verify your phone number before making financial transactions.',
                 'code' => 'phone_verification_required',
+                'phone' => $user?->phone,
+                'phone_verification' => $user?->phone_verification,
             ], 403);
         }
 

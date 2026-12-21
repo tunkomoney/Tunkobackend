@@ -58,7 +58,8 @@ class OtpPinSecurityRegressionTest extends TestCase
         $this->assertSame('verified', app(OtpSecurityService::class)->verify($user, '235714', 'verification')->status);
         $this->assertTrue($limited->fresh()->is_used);
         $this->assertSame('invalid', app(OtpSecurityService::class)->verify($user, '235714', 'verification')->status);
-        $this->assertTrue($user->fresh()->is_verified);
+        $this->assertNotNull($user->fresh()->phone_sms_verified_at);
+        $this->assertFalse($user->fresh()->is_verified);
 
         $blockedUser = $this->user('otp_attempt_limit');
         $blocked = $this->otp($blockedUser, '235715', 'verification');
@@ -127,6 +128,7 @@ class OtpPinSecurityRegressionTest extends TestCase
 
     public function test_registration_does_not_mark_phone_verified_and_financial_action_is_gated(): void
     {
+        config(['phone_verification.required' => true]);
         $registration = app(AuthService::class)->register([
             'first_name' => 'New', 'last_name' => 'Customer', 'username' => 'new_otp_customer',
             'email' => 'new_otp_customer@example.test', 'phone' => '+2348031234567',

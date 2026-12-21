@@ -148,7 +148,7 @@ class OtpSecurityService
             $otp->verified_at = now();
             if ($purpose === self::PURPOSE_PHONE_VERIFICATION) {
                 $otp->is_used = true;
-                $lockedUser->forceFill(['is_verified' => true])->save();
+                $lockedUser->forceFill(['phone_sms_verified_at' => now(), 'phone_accepted_at' => null])->save();
             }
             $otp->save();
 

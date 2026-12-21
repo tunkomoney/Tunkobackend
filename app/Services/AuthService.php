@@ -32,6 +32,10 @@ class AuthService
                 'is_active'      => true,
             ]);
 
+            if (! app(PhoneVerificationPolicy::class)->required()) {
+                $user->forceFill(['phone_accepted_at' => now()])->save();
+            }
+
             $walletNumber = $this->generateWalletNumber($user->phone);
 
             // Prevent two customers from receiving the same wallet number.
