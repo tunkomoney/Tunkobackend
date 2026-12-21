@@ -489,6 +489,9 @@ Route::prefix('v1')->group(function () {
         |--------------------------------------------------------------------------
         */
 
+        Route::get('/transfer-attempts/{kind}/{key}', [\App\Http\Controllers\Api\V1\TransferAttemptController::class, 'show'])
+            ->whereIn('kind', ['wallet', 'office'])
+            ->whereUuid('key');
         Route::prefix('wallet-transfer')->group(function () {
 
             /*

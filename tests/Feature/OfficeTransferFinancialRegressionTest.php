@@ -35,7 +35,7 @@ class OfficeTransferFinancialRegressionTest extends TestCase
             'fees_included' => true,
             'fee' => '999999.00',
             'pin' => '1234',
-            'idempotency_key' => 'office-replay-001',
+            'idempotency_key' => '550e8400-e29b-41d4-a716-446655440001',
         ];
         $service = app(OfficeTransferService::class);
         $quote = $service->quote($sender, $data);
@@ -47,6 +47,11 @@ class OfficeTransferFinancialRegressionTest extends TestCase
         $this->assertTrue($quote['fees_included']);
         $this->assertSame('20.00', $first['fee']);
         $this->assertSame('1020.00', $first['total']);
+        \Laravel\Sanctum\Sanctum::actingAs($sender);
+        $this->getJson('/api/v1/transfer-attempts/office/550e8400-e29b-41d4-a716-446655440001')
+            ->assertOk()
+            ->assertJsonPath('data.reference', $first['reference'])
+            ->assertJsonPath('data.status', 'pending');
         $this->assertTrue($replay['idempotent_replay']);
         $this->assertSame($first['reference'], $replay['reference']);
         $this->assertSame('3980.00', $wallet->fresh()->balance);

@@ -20,6 +20,43 @@ class WalletTransferFinancialRegressionTest extends TestCase
 
     private int $sequence = 0;
 
+    public function test_transfer_attempt_lookup_is_read_only_and_scoped_to_sender(): void
+    {
+        [$sender, $senderWallet] = $this->party('attempt_sender', '5000.00', 'NGN');
+        [$recipient, $recipientWallet] = $this->party('attempt_recipient', '0.00', 'NGN');
+        $key = '550e8400-e29b-41d4-a716-446655440000';
+        $result = app(WalletTransferService::class)->send($sender, [
+            'recipient' => $recipientWallet->wallet_number,
+            'amount' => '1000.00',
+            'pin' => '1234',
+            'idempotency_key' => $key,
+        ]);
+        \Laravel\Sanctum\Sanctum::actingAs($sender);
+        $this->getJson("/api/v1/transfer-attempts/wallet/{$key}")
+            ->assertOk()
+            ->assertJsonPath('data.reference', $result['reference'])
+            ->assertJsonPath('data.currency', 'NGN');
+        \Laravel\Sanctum\Sanctum::actingAs($recipient);
+        $this->getJson("/api/v1/transfer-attempts/wallet/{$key}")
+            ->assertNotFound()
+            ->assertJsonPath('code', 'attempt_not_found');
+        $this->assertSame('3990.00', $senderWallet->fresh()->balance);
+        $this->assertSame('1000.00', $recipientWallet->fresh()->balance);
+    }
+    public function test_recipient_verification_does_not_expose_internal_errors(): void
+    {
+        [$user] = $this->party('verify_sender', '1000.00', 'NGN');
+        \Laravel\Sanctum\Sanctum::actingAs($user);
+        $this->mock(WalletTransferService::class, function ($mock): void {
+            $mock->shouldReceive('verifyRecipient')->once()->andThrow(new \RuntimeException('Internal diagnostic'));
+        });
+
+        $this->postJson('/api/v1/wallet-transfer/verify', ['recipient' => 'synthetic'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Unable to verify recipient.')
+            ->assertJsonMissingPath('file')
+            ->assertJsonMissingPath('line');
+    }
     public function test_transfer_charges_one_percent_balances_journal_and_replays_idempotently(): void
     {
         [$sender, $senderWallet] = $this->party('sender', '5000.00', 'NGN');
