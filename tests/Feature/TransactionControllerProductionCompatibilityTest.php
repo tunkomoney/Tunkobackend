@@ -254,6 +254,32 @@ class TransactionControllerProductionCompatibilityTest extends TestCase
             ->assertUnprocessable();
     }
 
+    public function test_admin_receipt_requires_active_administrator(): void
+    {
+        $user = $this->user('receiptadmin');
+        $transaction = Transaction::create([
+            'user_id' => $user->id,
+            'reference' => 'SYNTHETIC-ADMIN-RECEIPT',
+            'type' => 'refund',
+            'amount' => '10.00', 'fee' => '0.00', 'total' => '10.00',
+            'status' => 'completed',
+            'meta' => ['direction' => 'credit', 'currency' => 'XOF'],
+        ]);
+        $path = '/api/admin/transactions/'.$transaction->id.'/receipt';
+        $this->getJson($path)->assertUnauthorized();
+        Sanctum::actingAs($user);
+        $this->getJson($path)->assertForbidden();
+        $admin = \App\Models\Admin::create([
+            'name' => 'Synthetic Admin', 'email' => 'receipt-admin@example.test',
+            'password' => 'synthetic-password', 'status' => true,
+        ]);
+        Sanctum::actingAs($admin);
+        $this->getJson($path)->assertOk()
+            ->assertJsonPath('data.transaction_id', $transaction->id)
+            ->assertJsonPath('data.reference', $transaction->reference)
+            ->assertJsonPath('data.direction', 'credit');
+    }
+
     private function walletParties(): array
     {
         $sender = $this->user('sender');

@@ -445,6 +445,11 @@ Route::prefix('admin')->group(function () {
                 [TransactionController::class, 'show']
             );
 
+            Route::get(
+                '/{transaction}/receipt',
+                [TransactionController::class, 'receipt']
+            );
+
             Route::post(
                 '/{transaction}/refund',
                 [TransactionController::class, 'refund']

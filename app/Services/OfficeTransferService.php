@@ -47,10 +47,14 @@ public function destinations(): array
         if ($countryName === '') continue;
 
         $country = Country::query()
-            ->whereRaw('LOWER(TRIM(name)) = ?', [strtolower($countryName)])
-            ->orWhereRaw('LOWER(TRIM(iso2)) = ?', [strtolower($countryName)])
-            ->orWhereRaw('LOWER(TRIM(iso3)) = ?', [strtolower($countryName)])
+            ->where('is_active', true)
+            ->where(function ($query) use ($countryName) {
+                $query->whereRaw('LOWER(TRIM(name)) = ?', [strtolower($countryName)])
+                    ->orWhereRaw('LOWER(TRIM(iso2)) = ?', [strtolower($countryName)])
+                    ->orWhereRaw('LOWER(TRIM(iso3)) = ?', [strtolower($countryName)]);
+            })
             ->first();
+        if (!$country || $countryOffices->pluck('city')->filter(fn ($city) => trim((string) $city) !== '')->isEmpty()) continue;
 
         $result[] = [
             'country_id' => $country?->id,
@@ -883,8 +887,14 @@ public function destinations(): array
             );
         }
 
-        return [
+        $transaction = Transaction::query()->where('user_id', $transfer->sender_id)
+            ->where('reference', $transfer->reference)->first();
 
+        return [
+            'transaction_id' => $transaction?->id,
+            'receipt_type' => 'office_transfer',
+            'type' => $transaction?->type,
+            'direction' => $transaction?->meta['direction'] ?? null,
             'reference' =>
                 $transfer->reference,
 
@@ -909,17 +919,11 @@ public function destinations(): array
                     $transfer->completed_at
                 )->toDateTimeString(),
 
-            'amount' =>
-                (float)
-                    $transfer->amount,
+            'amount' => $transfer->amount,
 
-            'fee' =>
-                (float)
-                    $transfer->fee,
+            'fee' => $transfer->fee,
 
-            'total' =>
-                (float)
-                    $transfer->total,
+            'total' => $transfer->total,
 
             'currency' =>
                 $transfer->currency,
@@ -1057,8 +1061,11 @@ public function destinations(): array
                 })
                 ->first();
 
-            if (!$country && $countryId) {
-                $country = Country::query()->whereKey($countryId)->where('is_active', true)->first();
+            if ($country && $countryId && (int) $country->id !== $countryId) {
+                throw new Exception('Destination office does not match the selected country.');
+            }
+            if ($city !== null && strcasecmp(trim((string) $office->city), trim($city)) !== 0) {
+                throw new Exception('Destination office does not match the selected city.');
             }
 
             if (!$country) {

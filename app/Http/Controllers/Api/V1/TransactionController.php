@@ -107,6 +107,18 @@ class TransactionController extends Controller
             ], 404);
         }
 
+        return $this->receiptForTransaction($transaction);
+    }
+
+    // Call only after the caller has authorized access to this transaction.
+    public function receiptForTransaction(Transaction $transaction)
+    {
+        $transaction->loadMissing('user.wallet');
+        $user = $transaction->user;
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Transaction receipt not found.'], 404);
+        }
+        $reference = $transaction->reference;
         $userId = (int) $user->getKey();
         $meta = is_array($transaction->meta) ? $transaction->meta : [];
         $kind = null;

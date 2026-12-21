@@ -191,6 +191,66 @@ class OfficeTransferFinancialRegressionTest extends TestCase
         $this->assertSame(0, DB::table('financial_journals')->count());
     }
 
+    public function test_destinations_only_include_active_offices_in_active_countries(): void
+    {
+        [$countryId, $officeId, $otherOfficeId] = $this->destinationFixtures();
+        DB::table('offices')->where('id', $otherOfficeId)->update(['is_active' => false]);
+        $service = app(OfficeTransferService::class);
+        $destinations = $service->destinations();
+        $this->assertCount(1, $destinations);
+        $this->assertSame($countryId, $destinations[0]['country_id']);
+        $this->assertSame([$officeId], array_column($destinations[0]['offices'], 'id'));
+        $this->assertSame(['North City'], $destinations[0]['cities']);
+        DB::table('countries')->where('id', $countryId)->update(['is_active' => false]);
+        $this->assertSame([], $service->destinations());
+    }
+
+    public function test_selected_office_must_match_country_and_city_and_receipt_is_owned(): void
+    {
+        [$sender] = $this->party('office_selected', '5000.00');
+        [$other] = $this->party('office_other', '5000.00');
+        [$countryId, $officeId] = $this->destinationFixtures();
+        $service = app(OfficeTransferService::class);
+        $data = [
+            'destination_office_id' => $officeId,
+            'destination_country_id' => $countryId,
+            'destination_city' => 'South City',
+            'recipient_phone' => '+2348000001234',
+            'recipient_first_name' => 'Synthetic',
+            'recipient_last_name' => 'Recipient',
+            'amount' => '1000.00', 'currency' => 'NGN',
+            'fees_included' => true, 'pin' => '1234',
+        ];
+        try {
+            $service->quote($sender, $data);
+            $this->fail('A mismatched office city must be rejected.');
+        } catch (\Exception $e) {
+            $this->assertStringContainsString('does not match', $e->getMessage());
+        }
+        $data['destination_city'] = 'North City';
+        $transfer = $service->send($sender, $data);
+        $receipt = $service->receipt($transfer['reference'], $sender);
+        $this->assertNotEmpty($receipt['transaction_id']);
+        $this->assertSame('office_transfer', $receipt['receipt_type']);
+        $this->assertSame('debit', $receipt['direction']);
+        $this->assertEquals($transfer['fee'], $receipt['fee']);
+        $this->assertEquals($transfer['total'], $receipt['total']);
+        try {
+            $service->receipt($transfer['reference'], $other);
+            $this->fail('Another customer must not access the receipt.');
+        } catch (\Exception $e) {
+            $this->assertStringContainsString('not found', $e->getMessage());
+        }
+    }
+
+    public function test_existing_exchange_rate_table_is_preserved_by_historical_migration(): void
+    {
+        $before = DB::table('exchange_rates')->count();
+        $migration = require database_path('migrations/2026_06_23_232424_create_exchange_rates_table.php');
+        $migration->up();
+        $this->assertSame($before, DB::table('exchange_rates')->count());
+    }
+
     private function party(string $prefix, string $balance): array
     {
         $suffix = (string) ++$this->sequence;
