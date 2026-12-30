@@ -932,6 +932,9 @@ public function destinations(): array
                 (bool)
                     $transfer->fees_included,
 
+            'sender' => ['name' => $transfer->meta['sender_name'] ?? null],
+            'collection_status' => $transfer->status,
+
             'reason' =>
                 $transfer->reason,
 
