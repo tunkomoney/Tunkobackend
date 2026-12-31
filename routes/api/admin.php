@@ -445,6 +445,11 @@ Route::prefix('admin')->group(function () {
                 [TransactionController::class, 'show']
             );
 
+            Route::get(
+                '/{transaction}/receipt',
+                [TransactionController::class, 'receipt']
+            );
+
             Route::post(
                 '/{transaction}/refund',
                 [TransactionController::class, 'refund']
@@ -479,6 +484,8 @@ Route::prefix('admin')->group(function () {
                 '/{kyc}',
                 [KycController::class, 'show']
             );
+
+            Route::get('/{kyc}/documents/{type}', [KycController::class, 'document'])->name('admin.kycs.document');
 
             Route::post(
                 '/{kyc}/approve',

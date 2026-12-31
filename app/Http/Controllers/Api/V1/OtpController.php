@@ -3,107 +3,68 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\Otp;
+use App\Services\Otp\OtpDeliveryUnavailableException;
+use App\Services\Otp\OtpSecurityService;
 use Illuminate\Http\Request;
 
 class OtpController extends Controller
 {
-    /**
-     * Check whether OTP functionality is enabled.
-     */
-    private function otpDisabled()
-    {
-        return ! config('services.otp.enabled', false);
-    }
+    public function __construct(private readonly OtpSecurityService $otp) {}
 
-    /**
-     * Resend OTP
-     */
     public function send(Request $request)
     {
-        if ($this->otpDisabled()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Phone verification is temporarily unavailable. SMS service is not configured.',
-            ], 503);
+        try {
+            $retry = $this->otp->send($request->user(), OtpSecurityService::PURPOSE_PHONE_VERIFICATION);
+        } catch (OtpDeliveryUnavailableException) {
+            return response()->json(['success' => false, 'message' => 'Phone verification is temporarily unavailable.'], 503);
         }
 
-        $user = $request->user();
+        if ($retry > 0) {
+            return response()->json(['success' => false, 'message' => 'Please wait before requesting another code.', 'retry_after' => $retry], 429);
+        }
 
-        Otp::where('user_id', $user->id)
-            ->where('type', 'verification')
-            ->where('is_used', false)
-            ->delete();
-
-        $code = random_int(100000, 999999);
-
-        Otp::create([
-            'user_id'    => $user->id,
-            'email'      => $user->email,
-            'phone'      => $user->phone,
-            'code'       => (string) $code,
-            'type'       => 'verification',
-            'expires_at' => now()->addMinutes(10),
-        ]);
-
-        // SMS provider integration will be added here.
-
-        return response()->json([
-            'success' => true,
-            'message' => 'OTP sent successfully.',
-        ]);
+        return response()->json(['success' => true, 'message' => 'OTP sent successfully.']);
     }
 
-    /**
-     * Verify OTP
-     */
     public function verify(Request $request)
     {
-        if ($this->otpDisabled()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Phone verification is temporarily unavailable. SMS service is not configured.',
-            ], 503);
+        $data = $request->validate(['code' => ['required', 'digits:6']]);
+        $result = $this->otp->verify($request->user(), $data['code'], OtpSecurityService::PURPOSE_PHONE_VERIFICATION);
+
+        if ($result->status === 'verified') {
+            return response()->json(['success' => true, 'message' => 'OTP verified successfully.']);
         }
 
-        $request->validate([
-            'code' => ['required', 'digits:6'],
-        ]);
+        $status = $result->status === 'rate_limited' ? 429 : 422;
+        return response()->json(['success' => false, 'message' => match ($result->status) {
+            'expired' => 'OTP has expired.',
+            'rate_limited' => 'Too many attempts. Please try again later.',
+            default => 'Invalid OTP.',
+        }], $status);
+    }
 
-        $user = $request->user();
-
-        $otp = Otp::where('user_id', $user->id)
-            ->where('code', $request->code)
-            ->where('type', 'verification')
-            ->where('is_used', false)
-            ->latest()
-            ->first();
-
-        if (! $otp) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Invalid OTP.',
-            ], 422);
+    public function sendPinReset(Request $request)
+    {
+        try {
+            $retry = $this->otp->send($request->user(), OtpSecurityService::PURPOSE_PIN_RESET);
+        } catch (OtpDeliveryUnavailableException) {
+            return response()->json(['success' => false, 'message' => 'PIN reset is temporarily unavailable.'], 503);
         }
 
-        if ($otp->expires_at->isPast()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'OTP has expired.',
-            ], 422);
+        if ($retry > 0) {
+            return response()->json(['success' => false, 'message' => 'Please wait before requesting another code.', 'retry_after' => $retry], 429);
         }
 
-        $otp->update([
-            'is_used' => true,
-        ]);
+        return response()->json(['success' => true, 'message' => 'OTP sent successfully.']);
+    }
 
-        $user->update([
-            'is_verified' => true,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'OTP verified successfully.',
-        ]);
+    public function verifyPinReset(Request $request)
+    {
+        $data = $request->validate(['code' => ['required', 'digits:6']]);
+        $result = $this->otp->verify($request->user(), $data['code'], OtpSecurityService::PURPOSE_PIN_RESET);
+        if ($result->status !== 'verified') {
+            return response()->json(['success' => false, 'message' => $result->status === 'expired' ? 'OTP has expired.' : 'Invalid OTP.'], $result->status === 'rate_limited' ? 429 : 422);
+        }
+        return response()->json(['success' => true, 'message' => 'OTP verified successfully.']);
     }
 }

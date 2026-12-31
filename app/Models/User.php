@@ -64,7 +64,26 @@ class User extends Authenticatable
         'otp_expires_at' => 'datetime',
         'is_verified' => 'boolean',
         'is_active' => 'boolean',
+        'phone_accepted_at' => 'datetime',
+        'phone_sms_verified_at' => 'datetime',
     ];
+
+    protected $appends = ['phone_verification'];
+
+    public function getPhoneVerificationAttribute(): array
+    {
+        return app(\App\Services\PhoneVerificationPolicy::class)->describe($this);
+    }
+
+    protected static function booted(): void
+    {
+        static::updating(function (User $user) {
+            if ($user->isDirty('phone')) {
+                $user->phone_accepted_at = null;
+                $user->phone_sms_verified_at = null;
+            }
+        });
+    }
 
     /**
      * Full Name Accessor

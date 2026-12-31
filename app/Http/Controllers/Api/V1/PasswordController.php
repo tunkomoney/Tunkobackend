@@ -3,102 +3,50 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\Otp;
 use App\Models\User;
+use App\Services\Otp\OtpDeliveryUnavailableException;
+use App\Services\Otp\OtpSecurityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
 class PasswordController extends Controller
 {
-    /**
-     * Send OTP for password reset
-     */
-    public function forgot(Request $request)
+    public function forgot(Request $request, OtpSecurityService $otp)
     {
-        $request->validate([
-            'phone' => ['required', 'string'],
-        ]);
-
-        $user = User::where('phone', $request->phone)->first();
-
-        if (!$user) {
-            return response()->json([
-                'success' => false,
-                'message' => 'User not found.',
-            ], 404);
+        $data = $request->validate(['phone' => ['required', 'string', 'max:32']]);
+        if (!$otp->deliveryAvailable()) {
+            return response()->json(['success' => false, 'message' => 'Password recovery is temporarily unavailable.'], 503);
         }
 
-        $otp = rand(100000, 999999);
+        $user = User::where('phone', $data['phone'])->first();
+        if ($user) {
+            try {
+                $otp->send($user, OtpSecurityService::PURPOSE_PASSWORD_RESET);
+            } catch (OtpDeliveryUnavailableException) {
+                // Keep the response identical for existing and unknown accounts.
+            }
+        }
 
-        Otp::create([
-            'user_id' => $user->id,
-            'phone' => $user->phone,
-            'code' => $otp,
-            'type' => 'password_reset',
-            'expires_at' => now()->addMinutes(5),
-            'is_used' => false,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'OTP sent successfully.',
-            'otp' => $otp, // Remove in production
-        ]);
+        return response()->json(['success' => true, 'message' => 'If an account matches, a recovery code will be sent.']);
     }
 
-    /**
-     * Reset password
-     */
-    public function reset(Request $request)
+    public function reset(Request $request, OtpSecurityService $otp)
     {
-        $request->validate([
-            'phone' => ['required', 'string'],
-            'otp' => ['required', 'string'],
-            'password' => ['required', 'min:8', 'confirmed'],
-        ]);
-
-        $otp = Otp::where('phone', $request->phone)
-            ->where('code', $request->otp)
-            ->where('type', 'password_reset')
-            ->where('is_used', false)
-            ->latest()
-            ->first();
-
-        if (!$otp) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Invalid OTP.',
-            ], 422);
+        if (!$otp->deliveryAvailable()) {
+            return response()->json(['success' => false, 'message' => 'Password recovery is temporarily unavailable.'], 503);
         }
-
-        if ($otp->expires_at < now()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'OTP has expired.',
-            ], 422);
+        $data = $request->validate([
+            'phone' => ['required', 'string', 'max:32'],
+            'otp' => ['required', 'digits:6'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+        $user = User::where('phone', $data['phone'])->first();
+        $result = $user ? $otp->resetPassword($user, $data['phone'], $data['otp'], $data['password']) : null;
+        if (!$result || $result->status !== 'verified') {
+            return response()->json(['success' => false, 'message' => 'Invalid or expired recovery code.'],
+                $result?->status === 'rate_limited' ? 429 : 422);
         }
-
-        $user = User::where('phone', $request->phone)->first();
-
-        if (!$user) {
-            return response()->json([
-                'success' => false,
-                'message' => 'User not found.',
-            ], 404);
-        }
-
-        $user->update([
-            'password' => Hash::make($request->password),
-        ]);
-
-        $otp->update([
-            'is_used' => true,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Password reset successful.',
-        ]);
+        return response()->json(['success' => true, 'message' => 'Password reset successful.']);
     }
 
     /**

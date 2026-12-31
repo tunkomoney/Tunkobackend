@@ -14,11 +14,16 @@ class Otp extends Model
         'type',
         'expires_at',
         'is_used',
+        'attempts',
+        'sent_at',
+        'verified_at',
     ];
 
     protected $casts = [
         'expires_at' => 'datetime',
         'is_used' => 'boolean',
+        'sent_at' => 'datetime',
+        'verified_at' => 'datetime',
     ];
 
     public function user()

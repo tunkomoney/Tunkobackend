@@ -100,7 +100,7 @@ class OfficeTransferService
 
         $currency = strtoupper($transfer->currency);
         $wallet->balance = TransferMoney::decimal(
-            TransferMoney::units((string) $wallet->balance, $currency)
+            TransferMoney::balanceUnits((string) $wallet->balance, $currency)
                 + TransferMoney::units((string) $transfer->total, $currency),
             $currency
         );
@@ -108,10 +108,10 @@ class OfficeTransferService
 
         $revenue = AdminWallet::query()->where('currency', $currency)
             ->where('account_type', 'platform_revenue')->lockForUpdate()->first();
-        if ($revenue && TransferMoney::units((string) $transfer->fee, $currency) > 0) {
-            $feeUnits = TransferMoney::units((string) $transfer->fee, $currency);
+        if ($revenue && TransferMoney::balanceUnits((string) $transfer->fee, $currency) > 0) {
+            $feeUnits = TransferMoney::balanceUnits((string) $transfer->fee, $currency);
             $before = (string) $revenue->balance;
-            $beforeUnits = TransferMoney::units($before, $currency);
+            $beforeUnits = TransferMoney::balanceUnits($before, $currency);
             if ($beforeUnits < $feeUnits) {
                 throw new Exception('Platform revenue balance is insufficient to reverse the office transfer fee.');
             }

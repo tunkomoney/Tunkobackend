@@ -119,9 +119,7 @@ return new class extends Migration
             ])->default('pending');
 
             $table->foreignId('reviewed_by')
-                ->nullable()
-                ->constrained('admins')
-                ->nullOnDelete();
+                ->nullable();
 
             $table->text('admin_note')->nullable();
 

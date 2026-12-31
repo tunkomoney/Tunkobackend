@@ -47,10 +47,14 @@ public function destinations(): array
         if ($countryName === '') continue;
 
         $country = Country::query()
-            ->whereRaw('LOWER(TRIM(name)) = ?', [strtolower($countryName)])
-            ->orWhereRaw('LOWER(TRIM(iso2)) = ?', [strtolower($countryName)])
-            ->orWhereRaw('LOWER(TRIM(iso3)) = ?', [strtolower($countryName)])
+            ->where('is_active', true)
+            ->where(function ($query) use ($countryName) {
+                $query->whereRaw('LOWER(TRIM(name)) = ?', [strtolower($countryName)])
+                    ->orWhereRaw('LOWER(TRIM(iso2)) = ?', [strtolower($countryName)])
+                    ->orWhereRaw('LOWER(TRIM(iso3)) = ?', [strtolower($countryName)]);
+            })
             ->first();
+        if (!$country || $countryOffices->pluck('city')->filter(fn ($city) => trim((string) $city) !== '')->isEmpty()) continue;
 
         $result[] = [
             'country_id' => $country?->id,
@@ -181,9 +185,9 @@ public function destinations(): array
         |--------------------------------------------------------------------------
         */
 
-        $feesIncluded = false;
+        $feesIncluded = filter_var($data['fees_included'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $amountUnits = TransferMoney::units($data['amount'], $currency);
-        $feeUnits = TransferMoney::fee($amountUnits, 2);
+        $feeUnits = $feesIncluded ? TransferMoney::fee($amountUnits, 2) : 0;
         $transferAmount = TransferMoney::decimal($amountUnits, $currency);
         $fee = TransferMoney::decimal($feeUnits, $currency);
         $totalUnits = $amountUnits + $feeUnits;
@@ -196,7 +200,7 @@ public function destinations(): array
         */
 
         if (
-            TransferMoney::units((string) $sender->wallet->balance, $currency)
+            TransferMoney::balanceUnits((string) $sender->wallet->balance, $currency)
             < $totalUnits
         ) {
             throw new Exception(
@@ -376,9 +380,9 @@ public function destinations(): array
         |--------------------------------------------------------------------------
         */
 
-        $feesIncluded = false;
+        $feesIncluded = filter_var($data['fees_included'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $amountUnits = TransferMoney::units($data['amount'], $currency);
-        $feeUnits = TransferMoney::fee($amountUnits, 2);
+        $feeUnits = $feesIncluded ? TransferMoney::fee($amountUnits, 2) : 0;
         $transferAmount = TransferMoney::decimal($amountUnits, $currency);
         $fee = TransferMoney::decimal($feeUnits, $currency);
         $totalUnits = $amountUnits + $feeUnits;
@@ -390,6 +394,7 @@ public function destinations(): array
             'recipient_phone' => $data['recipient_phone'],
             'amount' => $transferAmount,
             'currency' => $currency,
+            'fees_included' => $feesIncluded,
             'reason' => $data['reason'] ?? null,
         ], JSON_THROW_ON_ERROR));
         if ($idempotencyKey) {
@@ -411,7 +416,7 @@ public function destinations(): array
         */
 
         if (
-            TransferMoney::units((string) $sender->wallet->balance, $currency)
+            TransferMoney::balanceUnits((string) $sender->wallet->balance, $currency)
             < $totalUnits
         ) {
             throw new Exception(
@@ -491,7 +496,7 @@ public function destinations(): array
                 */
 
                 if (
-                    TransferMoney::units((string) $wallet->balance, $currency)
+                    TransferMoney::balanceUnits((string) $wallet->balance, $currency)
                     < $totalUnits
                 ) {
                     throw new Exception(
@@ -506,7 +511,7 @@ public function destinations(): array
                 */
 
                 $wallet->balance = TransferMoney::decimal(
-                    TransferMoney::units((string) $wallet->balance, $currency) - $totalUnits,
+                    TransferMoney::balanceUnits((string) $wallet->balance, $currency) - $totalUnits,
                     $currency
                 );
 
@@ -882,8 +887,14 @@ public function destinations(): array
             );
         }
 
-        return [
+        $transaction = Transaction::query()->where('user_id', $transfer->sender_id)
+            ->where('reference', $transfer->reference)->first();
 
+        return [
+            'transaction_id' => $transaction?->id,
+            'receipt_type' => 'office_transfer',
+            'type' => $transaction?->type,
+            'direction' => $transaction?->meta['direction'] ?? null,
             'reference' =>
                 $transfer->reference,
 
@@ -908,17 +919,11 @@ public function destinations(): array
                     $transfer->completed_at
                 )->toDateTimeString(),
 
-            'amount' =>
-                (float)
-                    $transfer->amount,
+            'amount' => $transfer->amount,
 
-            'fee' =>
-                (float)
-                    $transfer->fee,
+            'fee' => $transfer->fee,
 
-            'total' =>
-                (float)
-                    $transfer->total,
+            'total' => $transfer->total,
 
             'currency' =>
                 $transfer->currency,
@@ -926,6 +931,9 @@ public function destinations(): array
             'fees_included' =>
                 (bool)
                     $transfer->fees_included,
+
+            'sender' => ['name' => $transfer->meta['sender_name'] ?? null],
+            'collection_status' => $transfer->status,
 
             'reason' =>
                 $transfer->reason,
@@ -1056,8 +1064,11 @@ public function destinations(): array
                 })
                 ->first();
 
-            if (!$country && $countryId) {
-                $country = Country::query()->whereKey($countryId)->where('is_active', true)->first();
+            if ($country && $countryId && (int) $country->id !== $countryId) {
+                throw new Exception('Destination office does not match the selected country.');
+            }
+            if ($city !== null && strcasecmp(trim((string) $office->city), trim($city)) !== 0) {
+                throw new Exception('Destination office does not match the selected city.');
             }
 
             if (!$country) {

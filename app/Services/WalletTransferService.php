@@ -304,7 +304,7 @@ class WalletTransferService
         */
 
         if (
-            TransferMoney::units((string) $sender->wallet->balance, $currency)
+            TransferMoney::balanceUnits((string) $sender->wallet->balance, $currency)
             < $totalUnits
         ) {
             throw new Exception(
@@ -409,7 +409,7 @@ class WalletTransferService
                 */
 
                 if (
-                    TransferMoney::units((string) $senderWallet->balance, $currency)
+                    TransferMoney::balanceUnits((string) $senderWallet->balance, $currency)
                     < $totalUnits
                 ) {
                     throw new Exception(
@@ -424,7 +424,7 @@ class WalletTransferService
                 */
 
                 $senderWallet->balance = TransferMoney::decimal(
-                    TransferMoney::units((string) $senderWallet->balance, $currency) - $totalUnits,
+                    TransferMoney::balanceUnits((string) $senderWallet->balance, $currency) - $totalUnits,
                     $currency
                 );
 
@@ -437,7 +437,7 @@ class WalletTransferService
                 */
 
                 $recipientWallet->balance = TransferMoney::decimal(
-                    TransferMoney::units((string) $recipientWallet->balance, $currency) + $amountUnits,
+                    TransferMoney::balanceUnits((string) $recipientWallet->balance, $currency) + $amountUnits,
                     $currency
                 );
 

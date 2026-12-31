@@ -1,4 +1,3 @@
-
 <?php
 
 namespace App\Services;
@@ -188,7 +187,7 @@ final class PlatformFeeLedger
 
         $balanceBefore = (string) $wallet->balance;
 
-        $balanceBeforeUnits = TransferMoney::units(
+        $balanceBeforeUnits = TransferMoney::balanceUnits(
             $balanceBefore,
             $currency
         );

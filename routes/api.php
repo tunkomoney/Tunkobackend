@@ -137,12 +137,16 @@ Route::prefix('v1')->group(function () {
     Route::post('/password/forgot', [
         PasswordController::class,
         'forgot',
-    ]);
+    ])->middleware('throttle:10,1');
 
     Route::post('/password/reset', [
         PasswordController::class,
         'reset',
-    ]);
+    ])->middleware('throttle:10,1');
+
+    // Provider callbacks are public; the payment service authenticates them by
+    // querying CinetPay's server-side status API before any wallet credit.
+    Route::post('/webhooks/cinetpay', [CinetPayController::class, 'webhook'])->middleware('throttle:30,1');
 
 
     /*
@@ -179,7 +183,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/dashboard', [
             DashboardController::class,
             'index',
-        ]);
+        ])->middleware('phone.verified');
 
 
         /*
@@ -238,17 +242,17 @@ Route::prefix('v1')->group(function () {
             Route::post('/fund', [
                 FundingController::class,
                 'fund',
-            ]);
+            ])->middleware('phone.verified');
 
             Route::post('/deposit', [
                 WalletController::class,
                 'deposit',
-            ]);
+            ])->middleware('phone.verified');
 
             Route::post('/transfer', [
                 TransferController::class,
                 'transfer',
-            ]);
+            ])->middleware('phone.verified');
 
 
             /*
@@ -260,7 +264,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/deposit/request', [
                 WalletDepositController::class,
                 'requestDeposit',
-            ]);
+            ])->middleware('phone.verified');
 
 
             /*
@@ -272,12 +276,12 @@ Route::prefix('v1')->group(function () {
             Route::post('/deposit/initialize', [
                 CinetPayController::class,
                 'initialize',
-            ]);
+            ])->middleware('phone.verified');
 
             Route::post('/deposit/verify', [
                 CinetPayController::class,
                 'verify',
-            ]);
+            ])->middleware('phone.verified');
         });
 
 
@@ -290,44 +294,18 @@ Route::prefix('v1')->group(function () {
         |
         */
 
-        Route::post('/webhooks/cinetpay', [
-            CinetPayController::class,
-            'webhook',
-        ]);
-
-
         /*
         |--------------------------------------------------------------------------
         | Reloadly Test
         |--------------------------------------------------------------------------
         */
 
-        Route::get('/reloadly-test', function () {
-
-            $response = Illuminate\Support\Facades\Http::baseUrl(
-                config('reloadly.topup_url')
-            )
-                ->timeout(30)
-                ->withHeaders([
-                    'Authorization' =>
-                        'Bearer ' .
-                        app(
-                            \App\Services\Reloadly\Auth\ReloadlyAuthService::class
-                        )->token(),
-
-                    'Accept' =>
-                        'application/com.reloadly.topups-v1+json',
-
-                    'Content-Type' =>
-                        'application/json',
-                ])
-                ->get('/countries');
-
-            return response()->json([
-                'status' => $response->status(),
-                'body' => $response->json(),
-            ]);
-        });
+        if (app()->environment(['local', 'testing'])) {
+            Route::get('/reloadly-test', fn () => response()->json([
+                'success' => false,
+                'message' => 'Diagnostic calls are disabled; use mocked provider tests.',
+            ], 404))->middleware('admin.only');
+        }
 
 
         /*
@@ -415,7 +393,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/purchase', [
                 DataController::class,
                 'purchase',
-            ]);
+            ])->middleware('phone.verified');
 
 
             /*
@@ -491,7 +469,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/send', [
                 TransferController::class,
                 'transfer',
-            ]);
+            ])->middleware('phone.verified');
 
             Route::get('/history', [
                 TransferController::class,
@@ -511,6 +489,9 @@ Route::prefix('v1')->group(function () {
         |--------------------------------------------------------------------------
         */
 
+        Route::get('/transfer-attempts/{kind}/{key}', [\App\Http\Controllers\Api\V1\TransferAttemptController::class, 'show'])
+            ->whereIn('kind', ['wallet', 'office'])
+            ->whereUuid('key');
         Route::prefix('wallet-transfer')->group(function () {
 
             /*
@@ -546,7 +527,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/send', [
                 WalletTransferController::class,
                 'send',
-            ]);
+            ])->middleware('phone.verified');
 
 
             /*
@@ -618,7 +599,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/send', [
                 OfficeTransferController::class,
                 'send',
-            ]);
+            ])->middleware('phone.verified');
 
 
             /*
@@ -688,6 +669,8 @@ Route::prefix('v1')->group(function () {
         });
 
 Route::prefix('kyc')->group(function () {
+
+    Route::get('/document/{type}', [KycController::class, 'document'])->name('kyc.document');
 
     Route::post('/submit', [
         KycController::class,
@@ -763,6 +746,9 @@ Route::prefix('kyc')->group(function () {
                 OtpController::class,
                 'verify',
             ]);
+
+            Route::post('/pin-reset/send', [OtpController::class, 'sendPinReset']);
+            Route::post('/pin-reset/verify', [OtpController::class, 'verifyPinReset']);
         });
 
 
@@ -881,7 +867,7 @@ Route::prefix('kyc')->group(function () {
             Route::post('/purchase', [
                 AirtimeController::class,
                 'purchase',
-            ]);
+            ])->middleware('phone.verified');
 
 
             /*
@@ -989,7 +975,7 @@ Route::prefix('kyc')->group(function () {
         Route::post('/purchase', [
             VoucherController::class,
             'purchase',
-        ]);
+        ])->middleware(['auth:sanctum', 'phone.verified']);
 
 
         /*
@@ -1001,7 +987,7 @@ Route::prefix('kyc')->group(function () {
         Route::get('/history', [
             VoucherController::class,
             'history',
-        ]);
+        ])->middleware('auth:sanctum');
 
 
         /*
@@ -1018,6 +1004,6 @@ Route::prefix('kyc')->group(function () {
         Route::get('/receipt/{reference}', [
             VoucherController::class,
             'receipt',
-        ]);
+        ])->middleware('auth:sanctum');
     });
 });

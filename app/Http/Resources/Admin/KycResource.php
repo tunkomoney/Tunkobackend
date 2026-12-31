@@ -102,11 +102,11 @@ class KycResource extends JsonResource
             |--------------------------------------------------------------------------
             */
 
-            'id_front' => $this->id_front,
+            'id_front' => $this->id_front ? route('admin.kycs.document', ['kyc' => $this->id, 'type' => 'front']) : null,
 
-            'id_back' => $this->id_back,
+            'id_back' => $this->id_back ? route('admin.kycs.document', ['kyc' => $this->id, 'type' => 'back']) : null,
 
-            'selfie' => $this->selfie,
+            'selfie' => $this->selfie ? route('admin.kycs.document', ['kyc' => $this->id, 'type' => 'selfie']) : null,
 
             /*
             |--------------------------------------------------------------------------

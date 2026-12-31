@@ -26,4 +26,13 @@ class TransferMoneyTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         TransferMoney::units('12.50', 'XOF');
     }
+
+    public function test_zero_wallet_balance_is_valid_but_zero_transfer_amount_is_not(): void
+    {
+        self::assertSame(0, TransferMoney::balanceUnits('0.00', 'NGN'));
+        self::assertSame(0, TransferMoney::balanceUnits('0', 'XOF'));
+
+        $this->expectException(InvalidArgumentException::class);
+        TransferMoney::units('0.00', 'NGN');
+    }
 }

@@ -29,6 +29,7 @@ class ProfileController extends Controller
                 "avatar" => $user->avatar ?? "",
                 "is_kyc_verified" => (bool) $user->is_kyc_verified,
                 "has_transaction_pin" => !is_null($user->transaction_pin),
+                "phone_verification" => $user->phone_verification,
             ],
         ]);
     }
@@ -46,6 +47,14 @@ class ProfileController extends Controller
         ]);
 
         $user = $request->user();
+
+        if (!hash_equals((string) $user->phone, (string) $request->phone)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Phone number changes require a verified phone-change flow. Contact support until that flow is available.',
+                'code' => 'phone_change_verification_required',
+            ], 422);
+        }
 
         $user->update([
             "first_name" => $request->first_name,
@@ -72,6 +81,7 @@ class ProfileController extends Controller
                 "avatar" => $user->avatar ?? "",
                 "is_kyc_verified" => (bool) $user->is_kyc_verified,
                 "has_transaction_pin" => !is_null($user->transaction_pin),
+                "phone_verification" => $user->phone_verification,
             ],
         ]);
     }

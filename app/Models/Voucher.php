@@ -24,6 +24,8 @@ class Voucher extends Model
         'status',
         'user_id',
         'purchase_reference',
+        'idempotency_key',
+        'request_hash',
         'provider',
         'provider_reference',
         'sold_at',

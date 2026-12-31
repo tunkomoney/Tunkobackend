@@ -11,6 +11,7 @@ use App\Http\Resources\Admin\KycResource;
 use App\Models\Kyc;
 use App\Services\Admin\KycService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Storage;
 
 class KycController extends AdminController
 {
@@ -43,6 +44,24 @@ class KycController extends AdminController
                 $this->service->show($kyc)
             )
         );
+    }
+
+    public function document(Kyc $kyc, string $type)
+    {
+        abort_unless(in_array($type, ['front', 'back', 'selfie'], true), 404);
+        $path = match ($type) {
+            'front' => $kyc->id_front,
+            'back' => $kyc->id_back,
+            'selfie' => $kyc->selfie,
+        };
+        abort_unless(is_string($path) && !str_starts_with($path, '/') && !preg_match('#(^|/)\.\.(/|$)#', str_replace('\\', '/', $path)), 404);
+        abort_unless(str_starts_with($path, 'kyc/documents/') || str_starts_with($path, 'kyc/selfies/'), 404);
+        foreach (['local', 'public'] as $disk) {
+            if (Storage::disk($disk)->exists($path)) {
+                return Storage::disk($disk)->response($path, headers: ['Cache-Control' => 'private, no-store']);
+            }
+        }
+        abort(404);
     }
 
     /**

@@ -54,6 +54,12 @@ class TransactionController extends AdminController
         );
     }
 
+    public function receipt(Transaction $transaction)
+    {
+        return app(\App\Http\Controllers\Api\V1\TransactionController::class)
+            ->receiptForTransaction($transaction);
+    }
+
     /**
      * Refund Transaction
      */
