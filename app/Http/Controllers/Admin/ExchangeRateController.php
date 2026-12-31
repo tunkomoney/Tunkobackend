@@ -2,174 +2,94 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Http\Controllers\Admin\AdminController;
-use App\Http\Requests\Admin\ExchangeRate\IndexExchangeRateRequest;
-use App\Http\Requests\Admin\ExchangeRate\StoreExchangeRateRequest;
-use App\Http\Requests\Admin\ExchangeRate\UpdateExchangeRateRequest;
-use App\Http\Requests\Admin\ExchangeRate\SyncExchangeRateRequest;
-use App\Http\Resources\Admin\ExchangeRateCollection;
-use App\Http\Resources\Admin\ExchangeRateResource;
+use App\Models\Country;
 use App\Models\ExchangeRate;
 use App\Services\Admin\ExchangeRateService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class ExchangeRateController extends AdminController
 {
- public function __construct(
-    protected ExchangeRateService $service
-) {
-    $this->middleware('permission:view exchange rates')->only([
-        'index',
-        'show',
-        'statistics',
-    ]);
+    public function __construct(private ExchangeRateService $service) {}
 
-    $this->middleware('permission:create exchange rates')->only([
-        'store',
-    ]);
-
-    $this->middleware('permission:update exchange rates')->only([
-        'update',
-        'sync',
-    ]);
-
-    $this->middleware('permission:delete exchange rates')->only([
-        'destroy',
-    ]);
-}
-
-    /**
-     * List Exchange Rates
-     */
-    public function index(
-        IndexExchangeRateRequest $request
-    )
+    private function authorizeAction(string $action): void
     {
-        return new ExchangeRateCollection(
-
-            $this->service->index(
-                $request->validated()
-            )
-
-        );
+        Gate::authorize($action.' exchange rates');
     }
 
-    /**
-     * Store Exchange Rate
-     */
-    public function store(
-        StoreExchangeRateRequest $request
-    )
+    private function data(Request $request): array
     {
-        $rate = $this->service->store(
-
-            $request->validated()
-
-        );
-
-        return $this->success(
-
-            new ExchangeRateResource($rate),
-
-            'Exchange rate created successfully.'
-
-        );
+        return $request->validate([
+            'from_country_id' => ['required', 'integer', 'different:to_country_id'],
+            'to_country_id' => ['required', 'integer'],
+            'from_currency' => ['required', 'regex:/^[A-Z]{3}$/', 'different:to_currency'],
+            'to_currency' => ['required', 'regex:/^[A-Z]{3}$/'],
+            'buy_rate' => ['required', 'numeric', 'regex:/^\d{1,12}(\.\d{1,6})?$/', 'gt:0'],
+            'sell_rate' => ['required', 'numeric', 'regex:/^\d{1,12}(\.\d{1,6})?$/', 'gt:0'],
+            'fee' => ['required', 'regex:/^\d{1,16}(\.\d{1,2})?$/'],
+            'minimum_amount' => ['required', 'regex:/^\d{1,16}(\.\d{1,2})?$/'],
+            'maximum_amount' => ['required', 'numeric', 'regex:/^\d{1,16}(\.\d{1,2})?$/', 'gte:minimum_amount'],
+            'is_active' => ['required', 'boolean'],
+        ]);
     }
 
-    /**
-     * Show Exchange Rate
-     */
-    public function show(
-        ExchangeRate $exchangeRate
-    )
+    public function index(Request $request)
     {
-        return $this->success(
-
-            new ExchangeRateResource(
-
-                $this->service->show(
-                    $exchangeRate
-                )
-
-            )
-
-        );
+        $this->authorizeAction('view');
+        $filters = $request->validate([
+            'from_currency' => ['nullable', 'regex:/^[A-Z]{3}$/'],
+            'to_currency' => ['nullable', 'regex:/^[A-Z]{3}$/'],
+            'from_country_id' => ['nullable', 'integer'], 'to_country_id' => ['nullable', 'integer'],
+            'is_active' => ['nullable', 'boolean'], 'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+        return response()->json($this->service->index($filters));
     }
 
-    /**
-     * Update Exchange Rate
-     */
-    public function update(
-        UpdateExchangeRateRequest $request,
-        ExchangeRate $exchangeRate
-    )
+    public function options()
     {
-        $rate = $this->service->update(
-
-            $exchangeRate,
-
-            $request->validated()
-
-        );
-
-        return $this->success(
-
-            new ExchangeRateResource($rate),
-
-            'Exchange rate updated successfully.'
-
-        );
+        $this->authorizeAction('view');
+        return $this->success(Country::where('is_active', true)->orderBy('name')->get(['id', 'name', 'currency']));
     }
 
-    /**
-     * Delete Exchange Rate
-     */
-    public function destroy(
-        ExchangeRate $exchangeRate
-    )
+    public function store(Request $request)
     {
-        $this->service->destroy(
-            $exchangeRate
-        );
-
-        return $this->success(
-
-            [],
-
-            'Exchange rate deleted successfully.'
-
-        );
+        $this->authorizeAction('create');
+        return $this->success($this->service->save($this->data($request), $request->user()->id), 'Rate created.', 201);
     }
 
-    /**
-     * Synchronize Exchange Rates
-     */
-    public function sync(
-        SyncExchangeRateRequest $request
-    )
+    public function show(ExchangeRate $exchangeRate)
     {
-        return $this->success(
-
-            $this->service->sync(
-
-                $request->validated()
-
-            ),
-
-            'Exchange rates synchronized successfully.'
-
-        );
+        $this->authorizeAction('view');
+        return $this->success($exchangeRate);
     }
 
-    /**
-     * Statistics
-     */
+    public function update(Request $request, ExchangeRate $exchangeRate)
+    {
+        $this->authorizeAction('update');
+        return $this->success($this->service->save($this->data($request), $request->user()->id, $exchangeRate));
+    }
+
+    public function destroy(Request $request, ExchangeRate $exchangeRate)
+    {
+        $this->authorizeAction('update');
+        return $this->success($this->service->deactivate($exchangeRate, $request->user()->id));
+    }
+
+    public function history(ExchangeRate $exchangeRate)
+    {
+        $this->authorizeAction('view');
+        return response()->json($this->service->history($exchangeRate));
+    }
+
     public function statistics()
     {
-        return $this->success(
-
-            $this->service->statistics()
-
-        );
+        $this->authorizeAction('view');
+        return $this->success(['total' => ExchangeRate::count(), 'active' => ExchangeRate::where('is_active', true)->count()]);
     }
-    
+
+    public function sync()
+    {
+        $this->authorizeAction('update');
+        return response()->json(['success' => false, 'message' => 'Automatic rate synchronization is not configured.'], 422);
+    }
 }

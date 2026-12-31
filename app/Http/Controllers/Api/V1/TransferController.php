@@ -11,6 +11,8 @@ use App\Models\Recipient;
 use App\Models\Transaction;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Services\ApprovedExchangeRate;
+use App\Services\TransferMoney;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -128,6 +130,14 @@ class TransferController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Recipient wallet is inactive.',
+            ], 422);
+        }
+
+        if (!preg_match('/^[A-Z]{3}$/', strtoupper((string) $sender->wallet->currency)) ||
+            strtoupper((string) $sender->wallet->currency) !== strtoupper((string) $recipient->wallet->currency)) {
+            return response()->json([
+                'success' => false, 'code' => 'cross_currency_transfer_unavailable',
+                'message' => 'Cross-currency transfer settlement is unavailable.',
             ], 422);
         }
 
@@ -957,102 +967,38 @@ class TransferController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    public function quote(
-        Request $request
-    ) {
-
-        $request->validate([
-
-            'country_id' => [
-                'required',
-                'exists:countries,id',
-            ],
-
-            'amount' => [
-                'required',
-                'numeric',
-                'min:1',
-            ],
-
+    public function quote(Request $request)
+    {
+        $data = $request->validate([
+            'country_id' => ['required', 'integer', 'exists:countries,id'],
+            'amount' => ['required', 'numeric', 'min:1', 'max:10000000', 'regex:/^\d+(\.\d{1,2})?$/'],
         ]);
-
-        $country =
-            Country::findOrFail(
-                $request->country_id
-            );
-
-        $exchangeRate =
-            (float) $country->exchange_rate;
-
-        $amount =
-            (float) $request->amount;
-
-        $fee =
-            $this->calculateFee(
-                $amount
-            );
-
-        $receiveAmount =
-            round(
-                $amount * $exchangeRate,
-                2
-            );
-
-        $total =
-            $amount + $fee;
-
+        $sender = $request->user()->load('wallet');
+        if (!$sender->wallet || !$sender->wallet->is_active) {
+            return response()->json(['success' => false, 'message' => 'Wallet unavailable.'], 422);
+        }
+        $country = Country::findOrFail($data['country_id']);
+        $currency = strtoupper((string) $sender->wallet->currency);
+        $amount = TransferMoney::decimal(TransferMoney::units($data['amount'], $currency), $currency);
+        $rates = app(ApprovedExchangeRate::class);
+        $rate = $rates->forDestination($sender, $country, $amount);
+        $fee = $this->calculateFee((float) $amount);
         return response()->json([
-
-            'success' =>
-                true,
-
-            'message' =>
-                'Transfer quote generated successfully.',
-
+            'success' => true,
+            'message' => 'Transfer quote generated successfully.',
             'data' => [
-
-                'country' => [
-
-                    'id' =>
-                        $country->id,
-
-                    'name' =>
-                        $country->name,
-
-                    'currency' =>
-                        $country->currency,
-
-                    'currency_symbol' =>
-                        $country->currency_symbol,
-
-                    'flag' =>
-                        $country->flag,
-                ],
-
-                'exchange_rate' =>
-                    $exchangeRate,
-
-                'send_amount' =>
-                    $amount,
-
-                'receive_amount' =>
-                    $receiveAmount,
-
-                'fee' =>
-                    $fee,
-
-                'total' =>
-                    $total,
+                'country' => ['id' => $country->id, 'name' => $country->name,
+                    'currency' => $country->currency, 'currency_symbol' => $country->currency_symbol, 'flag' => $country->flag],
+                'send_currency' => $currency, 'receive_currency' => $country->currency,
+                'exchange_rate' => $rate, 'send_amount' => $amount,
+                'receive_amount' => $rates->convert($amount, $rate, $country->currency),
+                'fee' => $fee, 'total' => (float) $amount + $fee,
+                'transfer_available' => $currency === strtoupper($country->currency),
             ],
         ]);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | TRANSFER HISTORY
-    |--------------------------------------------------------------------------
-    */
-
+    /* Transfer history */
     public function history(
         Request $request
     ) {
