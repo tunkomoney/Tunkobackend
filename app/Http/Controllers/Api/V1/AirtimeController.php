@@ -465,13 +465,18 @@ public function quote(Request $request)
         'amount' => 'required|numeric|min:50',
     ]);
 
+    $currency = $request->user()->wallet?->currency;
+    if (!$currency) {
+        return response()->json(['success' => false, 'message' => 'Wallet currency unavailable.'], 422);
+    }
+
     return response()->json([
         "success" => true,
         "data" => [
             "amount" => $request->amount,
             "fee" => 0,
             "total" => $request->amount,
-            "currency" => "NGN",
+            "currency" => $currency,
         ]
     ]);
 }
