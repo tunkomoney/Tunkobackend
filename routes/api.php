@@ -67,6 +67,8 @@ Route::get('/test', function () {
 
 Route::prefix('v1')->group(function () {
 
+    Route::get('/public/rates', [ExchangeRateController::class, 'publicIndex'])->middleware('throttle:60,1');
+
     /*
     |--------------------------------------------------------------------------
     | Office Authentication

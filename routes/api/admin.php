@@ -173,6 +173,8 @@ Route::prefix('admin')->group(function () {
         */
 
         Route::prefix('exchange-rates')->group(function () {
+            Route::get('/options', [ExchangeRateController::class, 'options']);
+            Route::get('/{exchangeRate}/history', [ExchangeRateController::class, 'history']);
 
             Route::get(
                 '/',

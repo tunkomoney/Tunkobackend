@@ -13,6 +13,7 @@ class DashboardController extends Controller
         $user = $request->user();
 
         $wallet = $user->wallet;
+        $currency = $wallet?->currency;
 
         $transactions = Transaction::where(
             'user_id',
@@ -36,6 +37,7 @@ class DashboardController extends Controller
             'debit',
         ])
         ->where('status', 'success')
+        ->when($currency, fn ($query) => $query->where('meta->currency', $currency), fn ($query) => $query->whereRaw('1 = 0'))
         ->sum('amount');
 
         $totalReceived = Transaction::where(
@@ -47,6 +49,7 @@ class DashboardController extends Controller
             'credit',
         ])
         ->where('status', 'success')
+        ->when($currency, fn ($query) => $query->where('meta->currency', $currency), fn ($query) => $query->whereRaw('1 = 0'))
         ->sum('amount');
 
         $transactionCount = Transaction::where(
@@ -72,7 +75,7 @@ class DashboardController extends Controller
             "wallet" => [
                 "wallet_number" => $wallet?->wallet_number,
                 "balance" => $wallet?->balance ?? 0,
-                "currency" => $wallet?->currency ?? "NGN",
+                "currency" => $currency,
                 "is_active" => (bool) ($wallet?->is_active),
             ],
 
@@ -85,28 +88,9 @@ class DashboardController extends Controller
 
             "recent_transactions" => $recentTransactions,
 
-            "exchange_rates" => [
-                [
-                    "from" => "USD",
-                    "to" => "NGN",
-                    "rate" => 1585,
-                ],
-                [
-                    "from" => "EUR",
-                    "to" => "NGN",
-                    "rate" => 1712,
-                ],
-                [
-                    "from" => "GBP",
-                    "to" => "NGN",
-                    "rate" => 2054,
-                ],
-                [
-                    "from" => "XOF",
-                    "to" => "NGN",
-                    "rate" => 2.65,
-                ],
-            ],
+            "exchange_rates" => \App\Models\ExchangeRate::where('is_active', true)
+                ->get(['from_currency', 'to_currency', 'sell_rate'])
+                ->map(fn ($rate) => ['from' => $rate->from_currency, 'to' => $rate->to_currency, 'rate' => $rate->sell_rate]),
 
             "notifications" => 0,
 
