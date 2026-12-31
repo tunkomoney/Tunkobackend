@@ -98,6 +98,10 @@ class KycController extends Controller
      */
     public function uploadDocument(Request $request)
     {
+        if (!$this->hasPersistentPrivateStorage()) {
+            return response()->json(['success' => false, 'message' => 'Private document storage is temporarily unavailable.'], 503);
+        }
+
         $request->validate([
             'front_document' => 'required|file|image|max:5120',
             'back_document' => 'nullable|file|image|max:5120',
@@ -157,6 +161,10 @@ class KycController extends Controller
      */
     public function uploadSelfie(Request $request)
     {
+        if (!$this->hasPersistentPrivateStorage()) {
+            return response()->json(['success' => false, 'message' => 'Private document storage is temporarily unavailable.'], 503);
+        }
+
         $request->validate([
             'selfie' => 'required|file|image|max:5120',
         ]);
@@ -282,6 +290,21 @@ class KycController extends Controller
         $kyc = Kyc::query()->where('user_id', $request->user()->id)->firstOrFail();
         $column = ['front' => 'id_front', 'back' => 'id_back', 'selfie' => 'selfie'][$type];
         return $this->documentResponse($kyc->{$column});
+    }
+
+    private function hasPersistentPrivateStorage(): bool
+    {
+        if (!app()->environment('production')) {
+            return true;
+        }
+
+        $mount = getenv('RAILWAY_VOLUME_MOUNT_PATH') ?: '';
+        $root = storage_path('app/private');
+
+        return $mount !== ''
+            && rtrim($mount, '/') === rtrim($root, '/')
+            && is_dir($root)
+            && is_writable($root);
     }
 
     private function documentResponse(?string $path)
