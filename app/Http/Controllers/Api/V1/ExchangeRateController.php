@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\ExchangeRate;
 use Illuminate\Http\Request;
 
 class ExchangeRateController extends Controller
@@ -11,7 +12,8 @@ class ExchangeRateController extends Controller
     {
         return response()->json([
             'success' => true,
-            'data' => ExchangeRate::all()
+            'data' => ExchangeRate::where('is_active', true)
+                ->get(['from_currency', 'to_currency', 'buy_rate', 'sell_rate', 'fee'])
         ]);
     }
 }
