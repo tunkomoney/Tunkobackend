@@ -55,6 +55,7 @@ class TransactionResource extends JsonResource
         */
 
         'type' => $this->type,
+        'direction' => $this->direction,
 
         'status' => $this->status,
 
