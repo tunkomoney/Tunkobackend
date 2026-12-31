@@ -20,6 +20,16 @@ class AdminTransferManagementTest extends TestCase
         $this->getJson('/api/admin/transfer-management/export')->assertUnauthorized();
     }
 
+    public function test_customer_rates_endpoint_returns_active_recorded_rates(): void
+    {
+        $user = User::create(['first_name' => 'Synthetic', 'last_name' => 'Rates',
+            'username' => 'rates-test', 'email' => 'rates@example.test', 'phone' => '+2348000000099',
+            'country' => 'Syntheticland', 'password' => 'synthetic-password',
+            'is_verified' => true, 'is_active' => true]);
+        \Laravel\Sanctum\Sanctum::actingAs($user);
+        $this->getJson('/api/v1/rates')->assertOk()->assertJsonPath('data', []);
+    }
+
     public function test_operations_are_counted_once_and_currencies_are_separate(): void
     {
         $users = [];
