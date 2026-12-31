@@ -15,6 +15,9 @@ class DashboardService
 {
     public function dashboard(): array
     {
+        $transfers = app(TransferManagementService::class)->index(['per_page' => 1]);
+        $todayTransfers = app(TransferManagementService::class)->index(['per_page' => 1, 'from_date' => today()->toDateString()]);
+        $balances = Wallet::query()->select('currency')->selectRaw('sum(balance) as balance')->groupBy('currency')->get();
         return [
 
             /*
@@ -52,9 +55,9 @@ class DashboardService
 
                     "active" => Wallet::where('is_active', true)->count(),
 
-                    "total_balance" => Wallet::sum(
-                        "balance"
-                    ),
+                    "total_balance" => $balances->count() === 1 && $balances->first()->currency
+                        ? $balances->first()->balance : null,
+                    "balances_by_currency" => $balances->filter(fn ($b) => $b->currency !== null)->values(),
 
                 ],
 
@@ -71,12 +74,9 @@ class DashboardService
 
                 "transfers" => [
 
-                    "total" => Transfer::count(),
+                    "total" => $transfers['pagination']['total'],
 
-                    "today" => Transfer::whereDate(
-                        "created_at",
-                        today()
-                    )->count(),
+                    "today" => $todayTransfers['pagination']['total'],
 
                 ],
 

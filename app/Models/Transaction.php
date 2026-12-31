@@ -9,6 +9,19 @@ class Transaction extends Model
 {
     use HasFactory;
 
+    protected $appends = ['currency', 'direction'];
+
+    public function getCurrencyAttribute($value): ?string
+    {
+        return $value ?: data_get($this->meta, 'currency');
+    }
+
+    public function getDirectionAttribute(): ?string
+    {
+        $direction = data_get($this->meta, 'direction');
+        return in_array($direction, ['debit', 'credit'], true) ? $direction : null;
+    }
+
     protected $fillable = [
         'user_id',
         'reference',

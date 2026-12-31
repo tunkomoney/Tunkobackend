@@ -292,6 +292,7 @@ class WalletService
      */
     public function summary(): array
     {
+        $balances = Wallet::query()->select('currency')->selectRaw('sum(balance) as balance')->groupBy('currency')->get();
         return [
 
             'total_wallets' => Wallet::count(),
@@ -306,9 +307,9 @@ class WalletService
                 false
             )->count(),
 
-            'total_balance' => Wallet::sum(
-                'balance'
-            ),
+            'total_balance' => $balances->count() === 1 && $balances->first()->currency
+                ? $balances->first()->balance : null,
+            'balances_by_currency' => $balances->filter(fn ($b) => $b->currency !== null)->values(),
 
         ];
     }

@@ -23,7 +23,6 @@ public function index(array $filters)
         'amount',
         'status',
         'type',
-        'currency',
         'reference',
     ];
 
@@ -53,7 +52,6 @@ public function index(array $filters)
                 $query->where(function ($q) use ($search) {
 
                     $q->where('reference', 'like', "%{$search}%")
-                        ->orWhere('gateway_reference', 'like', "%{$search}%")
                         ->orWhere('description', 'like', "%{$search}%")
                         ->orWhereHas('user', function ($user) use ($search) {
 
@@ -82,7 +80,7 @@ public function index(array $filters)
         ->when(
             !empty($filters['payment_gateway']),
             fn ($q) => $q->where(
-                'payment_gateway',
+                'meta->payment_gateway',
                 $filters['payment_gateway']
             )
         )
@@ -90,7 +88,7 @@ public function index(array $filters)
         ->when(
             !empty($filters['currency']),
             fn ($q) => $q->where(
-                'currency',
+                'meta->currency',
                 $filters['currency']
             )
         )
@@ -304,104 +302,31 @@ public function refund(
  */
 public function statistics(): array
 {
-    $successful = Transaction::where('status', 'success');
-
+    $successful = Transaction::query()->whereIn('status', ['success', 'completed'])
+        ->where(function ($q) {
+            $q->whereNotIn('type', ['transfer', 'wallet_transfer'])
+                ->orWhere('meta->direction', 'debit');
+        });
+    $groups = (clone $successful)
+        ->selectRaw("nullif(meta->>'currency', '') as currency, sum(amount) as volume, sum(fee) as fees")
+        ->groupByRaw("nullif(meta->>'currency', '')")->get();
+    $known = $groups->count() === 1 && $groups->first()->currency !== null
+        ? $groups->first() : null;
+    // Legacy scalar totals are meaningful only when every entry has the same currency.
     return [
-
-        // Cards
         'total_transactions' => Transaction::count(),
-
-        'successful_transactions' => Transaction::where(
-            'status',
-            'success'
-        )->count(),
-
-        'pending_transactions' => Transaction::where(
-            'status',
-            'pending'
-        )->count(),
-
-        'processing_transactions' => Transaction::where(
-            'status',
-            'processing'
-        )->count(),
-
-        'failed_transactions' => Transaction::where(
-            'status',
-            'failed'
-        )->count(),
-
-        'refunded_transactions' => Transaction::where(
-            'status',
-            'refunded'
-        )->count(),
-
-        'cancelled_transactions' => Transaction::where(
-            'status',
-            'cancelled'
-        )->count(),
-
-        // Volumes
-        'total_volume' => $successful->sum('amount'),
-
-        'today_volume' => Transaction::where(
-            'status',
-            'success'
-        )->whereDate(
-            'created_at',
-            today()
-        )->sum('amount'),
-
-        'week_volume' => Transaction::where(
-            'status',
-            'success'
-        )->whereBetween(
-            'created_at',
-            [
-                now()->startOfWeek(),
-                now()->endOfWeek(),
-            ]
-        )->sum('amount'),
-
-        'month_volume' => Transaction::where(
-            'status',
-            'success'
-        )->whereMonth(
-            'created_at',
-            now()->month
-        )->whereYear(
-            'created_at',
-            now()->year
-        )->sum('amount'),
-
-        // Fees
-        'total_fees' => Transaction::where(
-            'status',
-            'success'
-        )->sum('fee'),
-
-        // Averages
-        'average_transaction' => round(
-            Transaction::where('status', 'success')
-                ->avg('amount'),
-            2
-        ),
-
-        // Today's Activity
-        'today_transactions' => Transaction::whereDate(
-            'created_at',
-            today()
-        )->count(),
-
-        'today_successful' => Transaction::whereDate(
-            'created_at',
-            today()
-        )->where(
-            'status',
-            'success'
-        )->count(),
-
+        'successful_transactions' => (clone $successful)->count(),
+        'pending_transactions' => Transaction::where('status', 'pending')->count(),
+        'processing_transactions' => Transaction::where('status', 'processing')->count(),
+        'failed_transactions' => Transaction::where('status', 'failed')->count(),
+        'refunded_transactions' => Transaction::where('status', 'refunded')->count(),
+        'cancelled_transactions' => Transaction::where('status', 'cancelled')->count(),
+        'total_volume' => $known?->volume,
+        'total_fees' => $known?->fees,
+        'currency' => $known?->currency,
+        'volumes_by_currency' => $groups->filter(fn ($g) => $g->currency !== null)->values(),
+        'currency_unavailable_count' => (clone $successful)->whereRaw("nullif(meta->>'currency', '') is null")->count(),
+        'today_transactions' => Transaction::whereDate('created_at', today())->count(),
     ];
-
 }
 }

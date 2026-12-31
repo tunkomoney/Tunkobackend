@@ -52,6 +52,8 @@ Route::prefix('admin')->group(function () {
     */
 
     Route::middleware(['auth:sanctum', 'admin.only'])->group(function () {
+        Route::get('/transfer-management', [\App\Http\Controllers\Admin\TransferManagementController::class, 'index']);
+        Route::get('/transfer-management/export', [\App\Http\Controllers\Admin\TransferManagementController::class, 'export']);
 
         /*
         |--------------------------------------------------------------------------
