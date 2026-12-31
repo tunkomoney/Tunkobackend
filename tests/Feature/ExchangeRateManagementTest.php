@@ -72,4 +72,16 @@ class ExchangeRateManagementTest extends TestCase
         $this->getJson('/api/admin/exchange-rates')->assertUnauthorized();
         $this->postJson('/api/admin/exchange-rates', [])->assertUnauthorized();
     }
+
+    public function test_airtime_quote_uses_the_wallet_currency(): void
+    {
+        $user = User::create(['first_name' => 'Synthetic', 'last_name' => 'Sender', 'username' => 'airtime-currency',
+            'email' => 'airtime@example.test', 'phone' => '+2348000000222', 'country' => 'Synthetic',
+            'password' => 'synthetic-password', 'is_verified' => true, 'is_active' => true]);
+        Wallet::create(['user_id' => $user->id, 'wallet_number' => 'SYN-AIR', 'balance' => '1000',
+            'currency' => 'XOF', 'is_active' => true]);
+        Sanctum::actingAs($user);
+        $this->postJson('/api/v1/airtime/quote', ['amount' => 100])->assertOk()
+            ->assertJsonPath('data.currency', 'XOF');
+    }
 }
