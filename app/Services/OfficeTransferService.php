@@ -185,6 +185,8 @@ public function destinations(): array
         |--------------------------------------------------------------------------
         */
 
+        $this->assertCollectionCurrency($sender, $country, $office, $currency, (string) $data['amount']);
+
         $feesIncluded = filter_var($data['fees_included'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $amountUnits = TransferMoney::units($data['amount'], $currency);
         $feeUnits = $feesIncluded ? TransferMoney::fee($amountUnits, 2) : 0;
@@ -379,6 +381,8 @@ public function destinations(): array
         | Fees
         |--------------------------------------------------------------------------
         */
+
+        $this->assertCollectionCurrency($sender, $country, $office, $currency, (string) $data['amount']);
 
         $feesIncluded = filter_var($data['fees_included'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $amountUnits = TransferMoney::units($data['amount'], $currency);
@@ -1037,6 +1041,22 @@ public function destinations(): array
     |
     |--------------------------------------------------------------------------
     */
+
+    private function assertCollectionCurrency(
+        User $sender, Country $country, Office $office, string $currency, string $amount
+    ): void {
+        $target = strtoupper(trim((string) $country->currency));
+        if (!preg_match('/^[A-Z]{3}$/', $target) || strtoupper(trim((string) $office->currency)) !== $target) {
+            throw new Exception('Destination currency is not configured correctly.');
+        }
+
+        if ($currency !== $target) {
+            // Validate the configured rate, but do not debit until collection-currency
+            // amounts can be stored and processed end to end by the office workflow.
+            app(ApprovedExchangeRate::class)->forDestination($sender, $country, $amount);
+            throw new Exception('Cross-currency office transfers are currently unavailable.');
+        }
+    }
 
     protected function resolveDestination(
         ?int $officeId,

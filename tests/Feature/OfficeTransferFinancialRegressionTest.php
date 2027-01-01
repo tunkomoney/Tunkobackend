@@ -282,6 +282,33 @@ class OfficeTransferFinancialRegressionTest extends TestCase
         return [$user->fresh(), $wallet];
     }
 
+    public function test_unconfigured_cross_currency_office_cannot_quote_or_debit(): void
+    {
+        [$sender, $wallet] = $this->party('currency_guard', '5000.00');
+        [$countryId, $officeId] = $this->destinationFixtures();
+        DB::table('countries')->where('id', $countryId)->update(['currency' => 'XAF']);
+        DB::table('offices')->where('id', $officeId)->update(['currency' => 'XAF']);
+        $data = [
+            'destination_office_id' => $officeId,
+            'recipient_phone' => '+2348000001234',
+            'recipient_first_name' => 'Synthetic',
+            'recipient_last_name' => 'Recipient',
+            'amount' => '1000.00', 'currency' => 'NGN',
+            'fees_included' => true, 'pin' => '1234',
+        ];
+        $service = app(OfficeTransferService::class);
+        foreach (['quote', 'send'] as $operation) {
+            try {
+                $service->{$operation}($sender->fresh(), $data);
+                $this->fail('An unconfigured currency route must be rejected.');
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                $this->assertArrayHasKey('exchange_rate', $exception->errors());
+            }
+        }
+        $this->assertSame('5000.00', $wallet->fresh()->balance);
+        $this->assertDatabaseCount('office_transfers', 0);
+    }
+
     private function destinationFixtures(): array
     {
         $now = now();
