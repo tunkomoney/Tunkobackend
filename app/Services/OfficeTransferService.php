@@ -28,63 +28,36 @@ class OfficeTransferService
 
 public function destinations(): array
 {
-    $offices = Office::query()
-        ->where('is_active', true)
-        ->orderBy('country')
-        ->orderBy('city')
-        ->orderBy('sort_order')
-        ->orderBy('name')
-        ->get();
-
-    if ($offices->isEmpty()) {
-        return [];
-    }
-
+    $offices = Office::query()->orderBy('city')->orderBy('sort_order')->orderBy('name')->get();
     $result = [];
-    foreach ($offices->groupBy(fn ($office) => strtolower(trim((string) $office->country))) as $countryOffices) {
-        $first = $countryOffices->first();
-        $countryName = trim((string) $first->country);
-        if ($countryName === '') continue;
-
-        $country = Country::query()
-            ->where('is_active', true)
-            ->where(function ($query) use ($countryName) {
-                $query->whereRaw('LOWER(TRIM(name)) = ?', [strtolower($countryName)])
-                    ->orWhereRaw('LOWER(TRIM(iso2)) = ?', [strtolower($countryName)])
-                    ->orWhereRaw('LOWER(TRIM(iso3)) = ?', [strtolower($countryName)]);
-            })
-            ->first();
-        if (!$country || $countryOffices->pluck('city')->filter(fn ($city) => trim((string) $city) !== '')->isEmpty()) continue;
-
+    foreach (Country::query()->orderBy('name')->get() as $country) {
+        $keys = array_map(fn ($value) => strtolower(trim((string) $value)),
+            [$country->name, $country->iso2, $country->iso3]);
+        $matches = $offices->filter(fn ($office) =>
+            in_array(strtolower(trim((string) $office->country)), $keys, true)
+            && trim((string) $office->city) !== '')->values();
+        if ($matches->isEmpty()) continue;
         $result[] = [
-            'country_id' => $country?->id,
-            'country' => $countryName,
-            'iso2' => $country?->iso2,
-            'iso3' => $country?->iso3,
-            'phone_code' => $country?->phone_code,
-            'currency' => $country?->currency ?: $first->currency,
-            'cities' => $countryOffices->pluck('city')->filter()->unique()->values()->all(),
-            'offices' => $countryOffices->map(fn ($office) => [
-                'id' => $office->id,
-                'name' => $office->name,
-                'slug' => $office->slug,
-                'country' => $office->country,
-                'state' => $office->state,
-                'city' => $office->city,
-                'address' => $office->address,
-                'phone' => $office->phone,
-                'whatsapp' => $office->whatsapp,
-                'email' => $office->email,
-                'latitude' => $office->latitude,
-                'longitude' => $office->longitude,
-                'timezone' => $office->timezone,
+            'country_id' => $country->id,
+            'country' => $country->name,
+            'iso2' => $country->iso2,
+            'iso3' => $country->iso3,
+            'phone_code' => $country->phone_code,
+            'currency' => $country->currency,
+            'is_active' => (bool) $country->is_active,
+            'cities' => $matches->pluck('city')->unique()->values()->all(),
+            'offices' => $matches->map(fn ($office) => [
+                'id' => $office->id, 'name' => $office->name, 'slug' => $office->slug,
+                'country' => $office->country, 'city' => $office->city,
+                'address' => $office->is_active ? $office->address : null,
                 'currency' => $office->currency,
+                'is_active' => (bool) $office->is_active,
+                'available' => (bool) ($country->is_active && $office->is_active
+                    && strtoupper((string) $office->currency) === strtoupper((string) $country->currency)),
                 'is_head_office' => (bool) $office->is_head_office,
             ])->values()->all(),
         ];
     }
-
-    usort($result, fn ($a, $b) => strcasecmp($a['country'], $b['country']));
     return $result;
 }
 
@@ -184,6 +157,8 @@ public function destinations(): array
         | Fees
         |--------------------------------------------------------------------------
         */
+
+        $this->assertCollectionCurrency($sender, $country, $office, $currency, (string) $data['amount']);
 
         $feesIncluded = filter_var($data['fees_included'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $amountUnits = TransferMoney::units($data['amount'], $currency);
@@ -379,6 +354,8 @@ public function destinations(): array
         | Fees
         |--------------------------------------------------------------------------
         */
+
+        $this->assertCollectionCurrency($sender, $country, $office, $currency, (string) $data['amount']);
 
         $feesIncluded = filter_var($data['fees_included'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $amountUnits = TransferMoney::units($data['amount'], $currency);
@@ -1037,6 +1014,22 @@ public function destinations(): array
     |
     |--------------------------------------------------------------------------
     */
+
+    private function assertCollectionCurrency(
+        User $sender, Country $country, Office $office, string $currency, string $amount
+    ): void {
+        $target = strtoupper(trim((string) $country->currency));
+        if (!preg_match('/^[A-Z]{3}$/', $target) || strtoupper(trim((string) $office->currency)) !== $target) {
+            throw new Exception('Destination currency is not configured correctly.');
+        }
+
+        if ($currency !== $target) {
+            // Validate the configured rate, but do not debit until collection-currency
+            // amounts can be stored and processed end to end by the office workflow.
+            app(ApprovedExchangeRate::class)->forDestination($sender, $country, $amount);
+            throw new Exception('Cross-currency office transfers are currently unavailable.');
+        }
+    }
 
     protected function resolveDestination(
         ?int $officeId,
