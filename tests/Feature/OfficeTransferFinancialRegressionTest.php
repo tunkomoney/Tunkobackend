@@ -196,7 +196,7 @@ class OfficeTransferFinancialRegressionTest extends TestCase
         $this->assertSame(0, DB::table('financial_journals')->count());
     }
 
-    public function test_destinations_only_include_active_offices_in_active_countries(): void
+    public function test_destinations_include_inactive_locations_for_discovery(): void
     {
         [$countryId, $officeId, $otherOfficeId] = $this->destinationFixtures();
         DB::table('offices')->where('id', $otherOfficeId)->update(['is_active' => false]);
@@ -204,10 +204,10 @@ class OfficeTransferFinancialRegressionTest extends TestCase
         $destinations = $service->destinations();
         $this->assertCount(1, $destinations);
         $this->assertSame($countryId, $destinations[0]['country_id']);
-        $this->assertSame([$officeId], array_column($destinations[0]['offices'], 'id'));
-        $this->assertSame(['North City'], $destinations[0]['cities']);
+        $this->assertEqualsCanonicalizing([$officeId, $otherOfficeId], array_column($destinations[0]['offices'], 'id'));
+        $this->assertEqualsCanonicalizing(['North City', 'South City'], $destinations[0]['cities']);
         DB::table('countries')->where('id', $countryId)->update(['is_active' => false]);
-        $this->assertSame([], $service->destinations());
+        $this->assertFalse($service->destinations()[0]['is_active']);
     }
 
     public function test_selected_office_must_match_country_and_city_and_receipt_is_owned(): void
@@ -307,6 +307,22 @@ class OfficeTransferFinancialRegressionTest extends TestCase
         }
         $this->assertSame('5000.00', $wallet->fresh()->balance);
         $this->assertDatabaseCount('office_transfers', 0);
+    }
+
+    public function test_discovery_includes_unavailable_offices_without_enabling_transfers(): void
+    {
+        [$countryId, $officeId] = $this->destinationFixtures();
+        DB::table('offices')->where('id', $officeId)->update(['is_active' => false]);
+        $destinations = collect(app(OfficeTransferService::class)->destinations());
+        $country = $destinations->firstWhere('country_id', $countryId);
+        $this->assertNotNull($country);
+        $office = collect($country['offices'])->firstWhere('id', $officeId);
+        $this->assertFalse($office['available']);
+        $this->assertNull($office['address']);
+        DB::table('countries')->where('id', $countryId)->update(['is_active' => false]);
+        $country = collect(app(OfficeTransferService::class)->destinations())->firstWhere('country_id', $countryId);
+        $this->assertFalse($country['is_active']);
+        $this->assertNotContains(true, array_column($country['offices'], 'available'));
     }
 
     private function destinationFixtures(): array
